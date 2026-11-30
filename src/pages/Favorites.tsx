@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Header from '@/components/Header';
 import SEOHead from '@/components/SEOHead';
 import OptimizedImage from '@/components/OptimizedImage';
-import { useFavorites } from '@/hooks/useFavorites';
+import { useFavorites, rememberTeamMeta } from '@/hooks/useFavorites';
 import { searchTeamsAndLeagues, fetchTeamFixtures, Match } from '@/services/footballApi';
 import { Article, postRowToArticle } from '@/types/article';
 import { fetchArticles } from '@/services/articlesApi';
@@ -118,6 +118,17 @@ export default function Favorites() {
 
       setTeamData(new Map(dataMap));
       setTeamInfo(new Map(infoMap));
+
+      // Teach the shared store the names and crests resolved above, so a
+      // favourite adopted from the account -- which arrives as a bare id --
+      // can still show its badge in the header and the tab bar.
+      rememberTeamMeta(
+        [...infoMap.entries()].map(([id, info]) => ({
+          id,
+          name: info.name,
+          logo: info.logo,
+        })),
+      );
 
       // Published reports mentioning a followed team, matched on the team's
       // own id in `entities` rather than on its name. These were generated in

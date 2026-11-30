@@ -140,7 +140,7 @@ export function friendlyAuthError(raw: unknown): string {
   return hit ? msg.replace(/!+$/, "") : GENERIC;
 }
 
-class AuthError extends Error {}
+export class AuthError extends Error {}
 
 /**
  * A TokenType result is only a session if it actually carries one.
@@ -157,7 +157,10 @@ function requireSession(s: AuthSession | null | undefined, message: string): Aut
   return s;
 }
 
-async function gql<T>(
+/** Exported so other backend clients -- followApi, and whatever follows --
+ *  share one endpoint, one token rule and one error policy, rather than each
+ *  growing its own slightly different copy. */
+export async function gql<T>(
   query: string,
   variables: Record<string, unknown> = {},
   withAuth = false,
