@@ -66,7 +66,7 @@ export default function Header() {
             <ThemeToggle />
             {user ? (
               <>
-                <NotificationBell />
+                {FEATURES.notifications && <NotificationBell />}
                 <UserMenu />
               </>
             ) : (
@@ -78,7 +78,7 @@ export default function Header() {
 
           {/* Mobile right */}
           <div className="md:hidden flex items-center gap-1 shrink-0">
-            {user && <NotificationBell />}
+            {user && FEATURES.notifications && <NotificationBell />}
             {user && <UserMenu />}
             {!user && (
               <Link to="/auth" className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity">
