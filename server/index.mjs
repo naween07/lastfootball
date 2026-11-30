@@ -3305,6 +3305,26 @@ function mdToHtmlServer(md) {
  * of reports together doing no work at all.
  */
 const HUB_SEGMENTS = { TEAM: 'team', PLAYER: 'player', LEAGUE: 'league' };
+
+/**
+ * How many articles a PLAYER hub needs before it is worth serving as a page.
+ *
+ * Clubs and competitions earn a hub on their first article: a club page with
+ * one match report on it is still a page about a club that exists, and more
+ * arrive every week. A player is different. Scorers are attached to every
+ * report they appear in, so without a bar here the site would mint a page per
+ * footballer who ever scored -- several thousand of them, most holding a name
+ * and a single match.
+ *
+ * That is the scaled-thin-content pattern search engines penalise across a
+ * whole site rather than page by page, and this site's ranking rests on ~1,100
+ * substantial club hubs that are not worth risking for it. Below the bar the
+ * entity link still exists -- it is real, it powers player-following in the
+ * app and the news-by-player filter -- and /player/<id> still renders for a
+ * reader through the SPA. What it does not get is a prerendered page or a
+ * sitemap entry inviting a crawler to it.
+ */
+const MIN_PLAYER_HUB_ARTICLES = 3;
 const HUB_KINDS = Object.fromEntries(Object.entries(HUB_SEGMENTS).map(([k, v]) => [v, k]));
 
 /**
@@ -3474,6 +3494,10 @@ function buildHubHtml(kind, externalId, rows) {
   const id = Number(externalId);
   if (!Number.isInteger(id) || id <= 0) return null;
   if (!Array.isArray(rows) || !rows.length) return null;
+  // Applied here rather than in writeHubFiles so the prerendered file and the
+  // live render agree by construction, which is the rule the rest of this
+  // pair already follows.
+  if (kind === 'PLAYER' && rows.length < MIN_PLAYER_HUB_ARTICLES) return null;
 
   // The name comes from the articles' own snapshot of it. Nothing here
   // builds a name out of the id: "Club #33" as an <h1> is not a page worth
@@ -3771,12 +3795,20 @@ async function buildSitemapXml() {
           const key = `${segment}/${e.externalId}`;
           // Posts come back newest first, so the first sighting of a hub is
           // its most recent article -- which is the lastmod that matters.
-          if (!hubs.has(key)) hubs.set(key, lastmod);
+          // The count decides whether a player hub is listed at all.
+          const seen = hubs.get(key);
+          if (seen) seen.count++;
+          else hubs.set(key, { lastmod, kind: e.kind, count: 1 });
         }
       }
 
-      for (const [key, lastmod] of hubs) {
-        urls.push(`  <url><loc>${BASE}/${key}</loc><lastmod>${lastmod}</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>`);
+      for (const [key, hub] of hubs) {
+        // A hub the site will not serve as a page must not be advertised as
+        // one: buildHubHtml refuses a thin player hub, so a sitemap entry for
+        // it would send a crawler to the client-rendered shell and spend the
+        // crawl budget the articles need.
+        if (hub.kind === 'PLAYER' && hub.count < MIN_PLAYER_HUB_ARTICLES) continue;
+        urls.push(`  <url><loc>${BASE}/${key}</loc><lastmod>${hub.lastmod}</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>`);
       }
     }
   } catch (e) { console.error('[SITEMAP] posts fetch error:', e.message); }
