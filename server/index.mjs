@@ -1385,7 +1385,23 @@ const server = http.createServer(async (req, res) => {
       };
       const aggFixtureId = (endpoint === 'fixtures' && params.id) ? params.id
         : (AGG_SLICES[endpoint] && params.fixture) ? params.fixture : null;
-      if (aggFixtureId) {
+      // `single=1`, internal callers only: serve this one endpoint through the
+      // ordinary cached path and skip the aggregate entirely.
+      //
+      // The interception above is right for a match page, which wants all five
+      // slices and would otherwise fetch them separately. It is wrong for a
+      // caller that wants exactly one: the backfill asks for events on an old
+      // fixture, finds no cached aggregate, and triggers a five-call build to
+      // use one of them. Sixty articles became 300 calls against a 280/hour
+      // pacing ceiling, so the job paced itself out on its first article and
+      // reported everything after as unavailable.
+      //
+      // Internal only, because it is a cost shortcut rather than a feature:
+      // the generic path below still respects the quota floor and the pacing
+      // window, so this changes how many calls a request makes, never whether
+      // it is allowed to make them.
+      const singleSlice = isInternal && url.searchParams.get('single') === '1';
+      if (aggFixtureId && !singleSlice) {
         const field = endpoint === 'fixtures' ? 'fixture' : AGG_SLICES[endpoint];
         const aggKey = `agg_match_${aggFixtureId}`;
         let agg = cacheGet(aggKey)?.data || null;
