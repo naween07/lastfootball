@@ -628,6 +628,22 @@ async function fetchUpstream(endpoint, params, opts) {
     }
   }
 
+  // A rejected request comes back INSIDE a 200: `response` empty, `errors`
+  // carrying the reason. Returned as-is it is cached like a real answer, and a
+  // finished fixture's events are cached for 30 days -- so one malformed request
+  // can assert for a month that a 1-2 match had no goals. It did: `single=1` was
+  // forwarded upstream, refused as an unknown field, and the empty body cached.
+  //
+  // Only when `response` is also empty, because `errors` occasionally carries a
+  // notice alongside perfectly good data and that data should not be thrown away.
+  // Throwing is what the callers already expect: each degrades to last-good or an
+  // empty shape on a failed fetch, which is honest about not having an answer.
+  const errs = data?.errors;
+  const errCount = Array.isArray(errs) ? errs.length : errs ? Object.keys(errs).length : 0;
+  if (errCount > 0 && !(data?.response?.length)) {
+    throw new Error(`upstream rejected ${endpoint}: ${JSON.stringify(errs).slice(0, 200)}`);
+  }
+
   return data;
 }
 
@@ -1362,7 +1378,13 @@ const server = http.createServer(async (req, res) => {
 
       const params = {};
       for (const [k, v] of url.searchParams) {
-        if (k !== 'endpoint') params[k] = v;
+        // `single` is ours, not the provider's. Left in, it was forwarded
+        // upstream and API-Football refused the whole request -- "The Single
+        // field do not exist." -- inside a 200 with an empty `response`, which
+        // then got cached as though the fixture had no events. Dropping it here
+        // also keeps it out of the cache key, so a single=1 request shares the
+        // entry with an ordinary one, which is the same data either way.
+        if (k !== 'endpoint' && k !== 'single') params[k] = v;
       }
 
       const sortedKeys = Object.keys(params).sort();
