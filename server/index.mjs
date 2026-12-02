@@ -1672,8 +1672,6 @@ server.listen(PORT, '127.0.0.1', async () => {
   scorePredictions();
   setInterval(scorePredictions, 5 * 60 * 1000); // Every 5 minutes
   // Fantasy points job
-  setTimeout(scoreFantasy, 20 * 1000);
-  setInterval(scoreFantasy, 30 * 60 * 1000); // Every 30 minutes
   // The article sync and the preview generator were both removed on
   // 2026-11-23.
   //
@@ -1701,15 +1699,15 @@ server.listen(PORT, '127.0.0.1', async () => {
   // a deploy replaces `dist` and takes every prerendered file with it.
   setTimeout(writeHubFiles, 110 * 1000);
   setInterval(writeHubFiles, 30 * 60 * 1000);
-  // Keep World Cup stats cache always warm so the first viewer never sees stale data
-  setTimeout(warmWorldCupStats, 10 * 1000);
-  setInterval(warmWorldCupStats, 300 * 1000); // Every 5 minutes
-  // Compute WC top scorers from real match events (heavier; less frequent)
-  setTimeout(async () => { try { const d = await computeWorldCupTopStats(); cacheSet('computed:wc-topstats', d, { fresh: 90, stale: 600 }); } catch {} }, 45 * 1000);
-  setInterval(async () => {
-    if (!backgroundJobsAllowed()) return;
-    try { const d = await computeWorldCupTopStats(); cacheSet('computed:wc-topstats', d, { fresh: 90, stale: 600 }); } catch {}
-  }, 5 * 60 * 1000); // Every 5 minutes
+  // No World Cup warming. The 2026 tournament finished on 19 July -- all 104
+  // fixtures FT/AET/PEN -- so its standings, scorers and assists cannot change
+  // again, and three separate jobs were re-fetching them every few minutes:
+  // warmWorldCupStats (3 uncached calls), computeWorldCupTopStats (1), and the
+  // fantasy scorer (1 every 30 min). Measured at roughly 500 calls a day
+  // against a 7,500 limit that was already tripping its own reserve most
+  // evenings -- which is what served readers empty data and, through the app's
+  // disk cache, kept serving it. /api/wc-topstats still computes on demand and
+  // caches, which is all an archived tournament needs. The next one is 2030.
   logQuotaBudget();
 });
 
@@ -2226,119 +2224,7 @@ async function loadHomepageSnapshotOnce(cacheKey) {
   return homepageAgg?.data || null;
 }
 
-// Proactively refresh WC standings + top scorers so the cache is always fresh.
-// Quota-aware: backs off if the daily API budget is running low.
-async function warmWorldCupStats() {
-  if (!backgroundJobsAllowed()) return;
-  const targets = [
-    { endpoint: 'standings', params: { league: '1', season: '2026' } },
-    { endpoint: 'players/topscorers', params: { league: '1', season: '2026' } },
-    { endpoint: 'players/topassists', params: { league: '1', season: '2026' } },
-  ];
-  for (const t of targets) {
-    try {
-      const sortedKeys = Object.keys(t.params).sort();
-      const cacheKey = t.endpoint + '?' + sortedKeys.map(k => k + '=' + t.params[k]).join('&');
-      const ttl = getTtl(t.endpoint, t.params);
-      const data = await fetchUpstream(t.endpoint, t.params);
-      cacheSet(cacheKey, data, ttl);
-    } catch (e) {
-      // ignore individual failures (quota, transient)
-    }
-  }
-  // NOTE: the homepage aggregate is rebuilt by its own dedicated background loop
-  // (HOMEPAGE_POLL_MS) — we deliberately don't call buildHomepageData here too, to
-  // avoid double-spending live/today calls. The fresh WC standings/scorers warmed
-  // above are picked up by that loop on its next run (cache-first).
-}
 
-// ─── Fantasy Points Engine (FPL-style) ──────────────────────────────────────
-// Scores finished WC fixtures from real player stats, applies to fantasy squads.
-async function scoreFantasy() {
-  if (!backgroundJobsAllowed()) return;
-  try {
-    const SVC = SUPABASE_SERVICE_KEY;
-
-    // 1. All finished WC 2026 fixtures
-    const fx = await fetchUpstream('fixtures', { league: '1', season: '2026', status: 'FT-AET-PEN' });
-    const finished = fx?.response || [];
-    if (!finished.length) return;
-
-    // 2. Skip already-scored fixtures
-    const done = await supabaseQueryWithKey('fantasy_scored_fixtures', 'select=fixture_id', 'GET', null, SVC);
-    const doneSet = new Set((Array.isArray(done) ? done : []).map(r => r.fixture_id));
-    const todo = finished.filter(f => f.fixture?.id && !doneSet.has(f.fixture.id)).slice(0, 8); // cap per run (API quota)
-    if (!todo.length) return;
-
-    for (const f of todo) {
-      const fid = f.fixture.id;
-      try {
-        const stats = await fetchUpstream('fixtures/players', { fixture: String(fid) });
-        const teams = stats?.response || [];
-        if (teams.length < 2) continue;
-
-        const goals = { [f.teams.home.id]: f.goals?.home ?? 0, [f.teams.away.id]: f.goals?.away ?? 0 };
-        const pointsByPlayer = {};
-
-        for (const t of teams) {
-          const teamId = t.team.id;
-          const oppGoals = Object.entries(goals).find(([id]) => Number(id) !== teamId)?.[1] ?? 0;
-          for (const pl of t.players || []) {
-            const s = pl.statistics?.[0];
-            if (!s) continue;
-            const mins = s.games?.minutes || 0;
-            if (mins <= 0) continue;
-            const posRaw = (s.games?.position || 'M').toUpperCase();
-            const pos = posRaw.startsWith('G') ? 'GK' : posRaw.startsWith('D') ? 'DEF' : posRaw.startsWith('M') ? 'MID' : 'FWD';
-
-            let pts = mins >= 60 ? 2 : 1;                                              // appearance
-            const g = s.goals?.total || 0;
-            pts += g * (pos === 'GK' ? 10 : pos === 'DEF' ? 6 : pos === 'MID' ? 5 : 4); // goals
-            pts += (s.goals?.assists || 0) * 3;                                          // assists
-            if (mins >= 60 && oppGoals === 0 && (pos === 'GK' || pos === 'DEF')) pts += 4; // clean sheet
-            if (mins >= 60 && oppGoals === 0 && pos === 'MID') pts += 1;
-            if (pos === 'GK' || pos === 'DEF') pts -= Math.floor(oppGoals / 2);          // goals conceded
-            pts -= (s.cards?.yellow || 0);                                               // yellow -1
-            pts -= (s.cards?.red || 0) * 3;                                              // red -3
-            if (pos === 'GK') pts += Math.floor((s.goals?.saves || 0) / 3);              // saves
-            pts -= (s.penalty?.missed || 0) * 2;                                         // pen miss
-
-            pointsByPlayer[pl.player.id] = (pointsByPlayer[pl.player.id] || 0) + pts;
-          }
-        }
-
-        // 3. Apply to every fantasy squad holding these players (captain = x2)
-        let applied = 0;
-        for (const pid of Object.keys(pointsByPlayer)) {
-          const rows = await supabaseQueryWithKey('fantasy_squad', `player_id=eq.${pid}&select=id,points,is_captain`, 'GET', null, SVC);
-          for (const r of (Array.isArray(rows) ? rows : [])) {
-            const mult = r.is_captain ? 2 : 1;
-            await supabaseQueryWithKey('fantasy_squad', `id=eq.${r.id}`, 'PATCH', { points: (r.points || 0) + pointsByPlayer[pid] * mult }, SVC);
-            applied++;
-          }
-        }
-
-        // 4. Mark fixture scored
-        await supabaseQueryWithKey('fantasy_scored_fixtures', '', 'POST', { fixture_id: fid }, SVC);
-        console.log(`[FANTASY] Scored fixture ${fid} (${f.teams.home.name} ${f.goals?.home}-${f.goals?.away} ${f.teams.away.name}): ${Object.keys(pointsByPlayer).length} players, ${applied} squad rows`);
-      } catch (e) {
-        console.error(`[FANTASY] fixture ${fid} failed:`, e.message);
-      }
-    }
-
-    // 5. Recompute team totals (starters only)
-    const all = await supabaseQueryWithKey('fantasy_squad', 'select=team_id,points,is_starting', 'GET', null, SVC);
-    const byTeam = {};
-    for (const r of (Array.isArray(all) ? all : [])) {
-      if (r.is_starting && r.team_id) byTeam[r.team_id] = (byTeam[r.team_id] || 0) + (r.points || 0);
-    }
-    for (const [tid, pts] of Object.entries(byTeam)) {
-      await supabaseQueryWithKey('fantasy_teams', `id=eq.${tid}`, 'PATCH', { total_points: pts, updated_at: new Date().toISOString() }, SVC);
-    }
-  } catch (e) {
-    console.error('[FANTASY] scoring error:', e.message);
-  }
-}
 
 // ─── Match Report Generator (saves finished matches to posts table) ─────────
 const REPORT_LEAGUE_IDS = new Set([
@@ -3760,8 +3646,13 @@ async function buildSitemapXml() {
     { loc: '/fixtures', freq: 'daily', pri: '0.9' },
     { loc: '/news', freq: 'hourly', pri: '0.9' },
     { loc: '/stats', freq: 'daily', pri: '0.8' },
-    { loc: '/worldcup', freq: 'daily', pri: '0.95' },
-    { loc: '/worldcup/fixtures', freq: 'daily', pri: '0.9' },
+    // Archived, not removed. The 2026 tournament finished on 19 July, so daily
+    // crawling and the highest priority on the site were telling search engines
+    // the opposite of the truth -- and diluting the signal for the club and
+    // competition hubs that the entity graph actually rests on. The pages stay
+    // live and indexed; they just stop claiming to be the main event.
+    { loc: '/worldcup', freq: 'yearly', pri: '0.4' },
+    { loc: '/worldcup/fixtures', freq: 'yearly', pri: '0.3' },
     { loc: '/predict', freq: 'daily', pri: '0.8' },
     { loc: '/leaderboard', freq: 'daily', pri: '0.6' },
     { loc: '/compare', freq: 'weekly', pri: '0.7' },
