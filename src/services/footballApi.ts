@@ -967,6 +967,22 @@ export async function fetchPlayerProfile(playerId: number, season: number = getC
       (best, cur) => ((cur?.games?.appearences ?? 0) > (best?.games?.appearences ?? 0) ? cur : best),
       pool[0]
     ) || {};
+
+    // A transfer splits the league season in two. Enzo Fernandez has a
+    // Manchester City Premier League row (10 appearances, 672 minutes) and a
+    // Chelsea one (1, 25), and showing only the first drops the part of the
+    // season he played before moving. FotMob and Sofascore both report 12
+    // matches and 779 minutes for him -- the whole league season, badged with
+    // the club he is at now -- and those are the numbers a reader checks us
+    // against.
+    //
+    // So the club and the shirt come from `s`, the entry he played most for,
+    // while the counting totals come from every entry in that same
+    // competition. Rating, position and pass accuracy are an average, a label
+    // and a percentage: not summable, so they stay as `s` reports them.
+    const sameLeague = pool.filter((e: any) => e?.league?.id === s?.league?.id);
+    const sum = (pick: (e: any) => number | undefined | null): number =>
+      sameLeague.reduce((n: number, e: any) => n + (pick(e) ?? 0), 0);
     return {
       id: p.player?.id || playerId,
       name: p.player?.name || '',
@@ -980,27 +996,27 @@ export async function fetchPlayerProfile(playerId: number, season: number = getC
       team: { id: s.team?.id || 0, name: s.team?.name || '', logo: s.team?.logo || '' },
       position: s.games?.position || '',
       stats: {
-        appearances: s.games?.appearences || 0,
-        minutes: s.games?.minutes || 0,
-        goals: s.goals?.total || 0,
-        assists: s.goals?.assists || 0,
+        appearances: sum((e) => e.games?.appearences),
+        minutes: sum((e) => e.games?.minutes),
+        goals: sum((e) => e.goals?.total),
+        assists: sum((e) => e.goals?.assists),
         rating: s.games?.rating || '0',
-        shots: s.shots?.total || 0,
-        shotsOn: s.shots?.on || 0,
-        passes: s.passes?.total || 0,
+        shots: sum((e) => e.shots?.total),
+        shotsOn: sum((e) => e.shots?.on),
+        passes: sum((e) => e.passes?.total),
         passAccuracy: parseInt(s.passes?.accuracy || '0'),
-        keyPasses: s.passes?.key || 0,
-        dribbles: s.dribbles?.attempts || 0,
-        dribblesSuccess: s.dribbles?.success || 0,
-        tackles: s.tackles?.total || 0,
-        interceptions: s.tackles?.interceptions || 0,
-        duelsWon: s.duels?.won || 0,
-        foulsDrawn: s.fouls?.drawn || 0,
-        foulsCommitted: s.fouls?.committed || 0,
-        yellowCards: s.cards?.yellow || 0,
-        redCards: s.cards?.red || 0,
-        penaltyScored: s.penalty?.scored || 0,
-        penaltyMissed: s.penalty?.missed || 0,
+        keyPasses: sum((e) => e.passes?.key),
+        dribbles: sum((e) => e.dribbles?.attempts),
+        dribblesSuccess: sum((e) => e.dribbles?.success),
+        tackles: sum((e) => e.tackles?.total),
+        interceptions: sum((e) => e.tackles?.interceptions),
+        duelsWon: sum((e) => e.duels?.won),
+        foulsDrawn: sum((e) => e.fouls?.drawn),
+        foulsCommitted: sum((e) => e.fouls?.committed),
+        yellowCards: sum((e) => e.cards?.yellow),
+        redCards: sum((e) => e.cards?.red),
+        penaltyScored: sum((e) => e.penalty?.scored),
+        penaltyMissed: sum((e) => e.penalty?.missed),
       },
     };
   } catch {
