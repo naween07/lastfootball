@@ -935,12 +935,27 @@ export async function searchPlayers(query: string): Promise<{ id: number; name: 
   }
 }
 
-export async function fetchPlayerProfile(playerId: number, season: number = 2025): Promise<PlayerProfile | null> {
+// `season` defaulted to a literal 2025, so from July 2026 every player profile
+// on the site described the player's PREVIOUS club: Enzo Fernandez as Chelsea,
+// Bradley Barcola as PSG, Estevao Willian as Palmeiras. Nothing was stale in
+// the cache or at the provider -- we were asking about the wrong year.
+// getCurrentSeason already exists in this file and rolls over in July, which is
+// when the European season the provider numbers by actually starts.
+export async function fetchPlayerProfile(playerId: number, season: number = getCurrentSeason()): Promise<PlayerProfile | null> {
   try {
     const data = await callApi("players", { id: String(playerId), season: String(season) });
     if (!data?.length) return null;
     const p = data[0];
-    const s = p.statistics?.[0] || {};
+    // One statistics entry per team the player turned out for in the season,
+    // in the provider's own order, which is not "club first": taking [0] is
+    // how the app came to show Enzo Fernandez as Argentina rather than
+    // Manchester City. The club is the side he played most for, so pick by
+    // appearances rather than trusting the order.
+    const stats: any[] = Array.isArray(p.statistics) ? p.statistics : [];
+    const s = stats.reduce(
+      (best, cur) => ((cur?.games?.appearences ?? 0) > (best?.games?.appearences ?? 0) ? cur : best),
+      stats[0]
+    ) || {};
     return {
       id: p.player?.id || playerId,
       name: p.player?.name || '',
