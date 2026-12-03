@@ -946,15 +946,26 @@ export async function fetchPlayerProfile(playerId: number, season: number = getC
     const data = await callApi("players", { id: String(playerId), season: String(season) });
     if (!data?.length) return null;
     const p = data[0];
-    // One statistics entry per team the player turned out for in the season,
-    // in the provider's own order, which is not "club first": taking [0] is
-    // how the app came to show Enzo Fernandez as Argentina rather than
-    // Manchester City. The club is the side he played most for, so pick by
-    // appearances rather than trusting the order.
+    // One statistics entry per COMPETITION, in the provider's own order, which
+    // is not "club first". Taking [0] is arbitrary, and taking the entry with
+    // the most appearances is worse than it looks: the provider files World
+    // Cup qualification and the finals under a single entry, so Enzo
+    // Fernandez's Argentina row carries ~15 appearances against ~13 in the
+    // Premier League, and the country wins on volume. A reader asking which
+    // club he plays for does not mean Argentina.
+    //
+    // International competitions carry country "World" -- the same convention
+    // TOP_LEAGUES in this file already records for the World Cup, the
+    // Champions League, the Europa League and the Conference League. So the
+    // club is chosen from domestic entries, with appearances deciding between
+    // them, and a player with nothing domestic falls back to the whole list
+    // rather than showing no club at all.
     const stats: any[] = Array.isArray(p.statistics) ? p.statistics : [];
-    const s = stats.reduce(
+    const domestic = stats.filter((e: any) => (e?.league?.country ?? '') !== 'World');
+    const pool: any[] = domestic.length > 0 ? domestic : stats;
+    const s = pool.reduce(
       (best, cur) => ((cur?.games?.appearences ?? 0) > (best?.games?.appearences ?? 0) ? cur : best),
-      stats[0]
+      pool[0]
     ) || {};
     return {
       id: p.player?.id || playerId,
