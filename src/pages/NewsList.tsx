@@ -123,14 +123,14 @@ export default function NewsList() {
             ) : (
               <div className="space-y-3">
                 {matchReports.map((report, i) => (
-                  <div key={report.id || i} className="bg-card border border-border rounded-xl p-4 hover:border-border transition-colors">
+                  <Link key={report.id || i} to={"/news/" + report.slug} className="block bg-card border border-border rounded-xl p-4 hover:border-border transition-colors group">
                     <div className="flex items-center gap-2 mb-2">
                       <span className={cn('text-[8px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded', report.isFeatured ? 'text-amber-400 bg-amber-400/10' : 'text-primary bg-primary/10')}>
                         {report.isFeatured ? 'Featured' : report.category === 'roundup' ? 'Roundup' : 'Match Report'}
                       </span>
                       {report.leagueName && <span className="text-[8px] text-muted-foreground/60">{report.leagueName}</span>}
                     </div>
-                    <h2 className="text-sm font-bold text-foreground mb-1">{report.title}</h2>
+                    <h2 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors mb-1">{report.title}</h2>
                     {report.summary && <p className="text-[11px] text-muted-foreground mb-2">{report.summary}</p>}
                     {report.body && <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed">{report.body.substring(0, 250).replace(/[#*]/g, '')}...</p>}
                     <div className="flex gap-2 mt-3">
@@ -147,7 +147,7 @@ export default function NewsList() {
                         </div>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}
