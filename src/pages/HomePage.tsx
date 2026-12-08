@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Header from '@/components/Header';
 import SEOHead, { buildWebsiteJsonLd } from '@/components/SEOHead';
 import OptimizedImage from '@/components/OptimizedImage';
+import SponsorBanner from '@/components/SponsorBanner';
 import { fetchHomepageData, PlayerStat } from '@/services/footballApi';
 import { fetchArticles } from '@/services/articlesApi';
 import { useAuth } from '@/hooks/useAuth';
@@ -300,6 +301,9 @@ export default function HomePage() {
             </DashboardCard>
           </div>
         </section>
+
+        {/* ─── SPONSOR ─────────────────────────────────────────────────── */}
+        <SponsorBanner />
 
         {/* ─── YOUR TEAMS (favorites) ──────────────────────────────────── */}
         {favoriteTeamIds.length > 0 && (

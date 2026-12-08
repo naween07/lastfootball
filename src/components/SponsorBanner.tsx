@@ -1,0 +1,98 @@
+import { useEffect, useState } from 'react';
+import OptimizedImage from '@/components/OptimizedImage';
+
+/**
+ * The homepage sponsor slot.
+ *
+ * Reads the app backend directly, like EntityNews, rather than Supabase: the
+ * banner is managed in the admin panel and has to appear the moment it is
+ * switched on, and the Supabase sync only runs every 20 minutes.
+ *
+ * Renders nothing at all when there is no live sponsor, when the request
+ * fails, or when the image itself fails to load -- an empty bordered box in
+ * the middle of the homepage is worse than no slot.
+ */
+
+const API = 'https://api.lastfootball.com/graphql/';
+const UPLOADS = 'https://api.lastfootball.com';
+
+type Banner = {
+  id: number;
+  label: string;
+  imageUrl: string;
+  linkUrl: string | null;
+};
+
+export default function SponsorBanner() {
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: '{ activeAdBanners { id label imageUrl linkUrl } }',
+          }),
+        });
+        const json = await res.json();
+        const list: Banner[] = json?.data?.activeAdBanners ?? [];
+        if (cancelled || list.length === 0) return;
+        // One slot, one banner per page load. With two or three sponsors live
+        // this spreads impressions roughly evenly without a carousel.
+        setBanner(list[Math.floor(Math.random() * list.length)]);
+      } catch {
+        // Leave the slot empty rather than surfacing a provider error on the
+        // homepage.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!banner || imageFailed) return null;
+
+  const src = banner.imageUrl.startsWith('http')
+    ? banner.imageUrl
+    : UPLOADS + banner.imageUrl;
+
+  const image = (
+    <OptimizedImage
+      src={src}
+      alt={banner.label}
+      onError={() => setImageFailed(true)}
+      className="w-full aspect-[3/1] object-contain bg-card"
+    />
+  );
+
+  return (
+    <section className="container max-w-6xl mx-auto px-4 pt-4">
+      <div className="rounded-xl border border-border/60 overflow-hidden">
+        {banner.linkUrl ? (
+          <a
+            href={banner.linkUrl}
+            target="_blank"
+            // A paid placement must not pass ranking signals. Without
+            // rel="sponsored" this is a paid link under Google's link spam
+            // policy, which is a site-wide risk, not a per-page one.
+            rel="sponsored noopener noreferrer"
+            className="block"
+          >
+            {image}
+          </a>
+        ) : (
+          image
+        )}
+        <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-muted-foreground border-t border-border/60">
+          Sponsored
+        </div>
+      </div>
+    </section>
+  );
+}
