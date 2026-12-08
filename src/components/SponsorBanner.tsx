@@ -25,11 +25,17 @@ const API = 'https://api.lastfootball.com/graphql/';
 const UPLOADS = 'https://api.lastfootball.com';
 
 /**
- * 1152px of content plus a 300px rail and a gap either side. Below this the
- * rail would sit on top of the page rather than beside it, which is why this
- * is a measured width rather than a Tailwind breakpoint.
+ * The rail does not float in the leftover margin of a centred column -- that
+ * only works on a very wide monitor. It takes a column of its own and the page
+ * gives up the width (see `.lf-main` in index.css), which is how every sports
+ * site does it. Content is capped at 1152px and shrinks below that, so 1280px
+ * is enough for both.
+ *
+ * Kept in step with that media query by hand: they must not disagree, or the
+ * rail sits on top of the content.
  */
-const RAIL_MIN_WIDTH = '(min-width: 1800px)';
+const RAIL_MIN_WIDTH = '(min-width: 1280px)';
+const RAIL_BODY_CLASS = 'has-sponsor-rail';
 
 type Banner = {
   id: number;
@@ -86,9 +92,17 @@ export default function SponsorBanner() {
     };
   }, []);
 
-  if (!banner || imageFailed) return null;
+  const useRail =
+    !!banner && !imageFailed && wide && !!banner.imageUrlVertical;
 
-  const useRail = wide && !!banner.imageUrlVertical;
+  // The reserved width lives on <body> rather than in this subtree, because
+  // the element that has to give it up is the page, not the banner.
+  useEffect(() => {
+    document.body.classList.toggle(RAIL_BODY_CLASS, useRail);
+    return () => document.body.classList.remove(RAIL_BODY_CLASS);
+  }, [useRail]);
+
+  if (!banner || imageFailed) return null;
   const src = absolute(useRail ? banner.imageUrlVertical! : banner.imageUrl);
 
   const image = (
@@ -129,8 +143,9 @@ export default function SponsorBanner() {
 
   if (useRail) {
     return (
-      // `wide` already gates this on the measured viewport, so no CSS
-      // breakpoint is needed and none can silently disagree with it.
+      // Fixed, so it stays beside the content as the reader scrolls. The
+      // width it occupies is reserved by the `.lf-main` rule, which must keep
+      // the same 1280px breakpoint as RAIL_MIN_WIDTH above.
       <aside className="fixed right-6 top-28 w-[300px] z-30">
         {body}
       </aside>

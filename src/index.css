@@ -282,6 +282,18 @@
     100% { background-position: -200% 0; }
   }
 
+  /* ─── Sponsor rail ─────────────────────────────────────────────────────── */
+  /* The rail is fixed to the right edge, so the page has to give up the width
+     it occupies or the two overlap. Content is capped at 1152px and shrinks
+     below that, so from 1280px up there is room for both. Applied only while a
+     rail is actually on screen -- SponsorBanner puts the class on <body> -- so
+     a page with no sponsor is unchanged. */
+  @media (min-width: 1280px) {
+    body.has-sponsor-rail .lf-main {
+      padding-right: 324px;
+    }
+  }
+
   /* ─── Smooth page content entry ────────────────────────────────────────── */
   .page-enter {
     animation: page-enter 200ms ease-out;

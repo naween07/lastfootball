@@ -160,7 +160,7 @@ export default function HomePage() {
         jsonLd={buildWebsiteJsonLd()}
       />
       <Header />
-      <main className="min-h-screen bg-background">
+      <main className="min-h-screen bg-background lf-main">
         {/* ─── HERO ──────────────────────────────────────────────────── */}
         <section className="relative overflow-hidden min-h-[480px] sm:min-h-[520px] flex items-center">
           {/* Rotating background images */}
