@@ -110,10 +110,16 @@ export default function SponsorBanner() {
       src={src}
       alt={banner.label}
       onError={() => setImageFailed(true)}
+      // Neither placement forces an aspect ratio on the creative. A fixed
+      // box means whatever shape the sponsor supplies gets letterboxed inside
+      // it -- a roll-up banner in a 3:1 frame is a postage stamp in a black
+      // field. The rail is bounded by the viewport height instead, and the
+      // in-content banner by a maximum height, so each one shows the artwork
+      // at its own proportions and takes only the room it needs.
       className={
         useRail
-          ? 'w-full aspect-[1/2] object-contain bg-card'
-          : 'w-full aspect-[3/1] object-contain bg-card'
+          ? 'w-full h-[calc(100vh-11rem)] object-contain bg-card'
+          : 'mx-auto max-h-[240px] w-auto object-contain'
       }
     />
   );
