@@ -61,17 +61,15 @@ only once the new one exists and has been looked at.
   competition hub pages, served by the `$uri/` arm of
   `try_files $uri $uri/ /index.html` plus the `index` directive
 
-`player/<id>/index.html` is written by the same pass, but **expect
-`dist/player/` to be empty**, and do not treat that as a failed deploy. Until
-30 November 2026 no published article carried a player entity at all -- the
-report generator attached the two clubs and the competition and dropped the
-provider's player id -- so there was nothing to build a player hub from.
-Reports written from 30 November onwards do carry their scorers, and a player
-hub is deliberately held back until three articles mention that player, so
-the site does not mint thousands of pages holding a name and one match.
-Earlier revisions of this file described player hubs as something the service
-writes; it never had, and that sent someone looking for a bug that did not
-exist.
+`player/<id>/index.html` is written by the same pass. It was empty for a long
+time and this file used to say to expect that: until 30 November 2026 no
+published article carried a player entity at all, because the report generator
+attached the two clubs and the competition and dropped the provider's player
+id. That changed with the entity backfill. **As of 9 December 2026 there are
+313 player hubs**, so an empty `dist/player/` now means something is wrong, not
+that nothing is expected. A hub is still held back until three articles mention
+that player, so the site does not mint thousands of pages holding a name and
+one match -- the count grows slowly and will not match the team count.
 
 Both prerenderers exist as server routes *as well*, and in production
 neither route runs: nginx answers `/news/<slug>` and `/team/<id>` off disk
@@ -87,9 +85,9 @@ instantly**:
 | What | When, measured from the restart |
 |---|---|
 | `sitemap.xml` and the IndexNow key | within seconds |
-| `news/<slug>.html`, all ~2,100 | pass starts at 60s, runs 4-5 minutes |
-| `team/<id>/` and `league/<id>/` | pass starts at 110s (~1,126 pages) |
-| `player/<id>/` | same pass; empty until a player has 3 articles |
+| `news/<slug>.html`, all ~2,500 | pass starts at 60s, runs 4-5 minutes |
+| `team/<id>/` and `league/<id>/` | pass starts at 110s (~1,105 pages) |
+| `player/<id>/` | same pass; ~313 pages, one per player with 3+ articles |
 
 So the article files are absent for the first minute and incomplete for
 several more. **Checking the count a few seconds after the restart returns 0,
