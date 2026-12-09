@@ -119,13 +119,22 @@ export default function SponsorBanner() {
       className={
         useRail
           ? 'w-full h-[calc(100vh-11rem)] object-contain bg-card'
-          : 'mx-auto max-h-[240px] w-auto object-contain'
+          : 'mx-auto max-h-[420px] max-w-full w-auto object-contain'
       }
     />
   );
 
   const body = (
-    <div className="rounded-xl border border-border/60 overflow-hidden">
+    // The in-content card hugs the artwork rather than spanning the column.
+    // Full width around a portrait creative leaves it stranded in the middle
+    // of a wide empty box, which reads as a layout fault rather than an ad.
+    <div
+      className={
+        useRail
+          ? 'rounded-xl border border-border/60 overflow-hidden'
+          : 'rounded-xl border border-border/60 overflow-hidden w-fit mx-auto'
+      }
+    >
       {banner.linkUrl ? (
         <a
           href={banner.linkUrl}
