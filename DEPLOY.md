@@ -5,6 +5,20 @@ verified against the live server on 28 October 2026 -- `nginx -T`, `pm2
 describe`, `systemctl`, and the paths in `server/index.mjs` -- not from
 memory or from older notes.
 
+## Deploys are automatic since 9 December 2026
+
+A push to `main` runs `.github/workflows/deploy.yaml`, which SSHes in and runs
+`deploy/deploy-website.sh` on the server. That script is this document's
+procedure, in order, under `set -e` -- so a failed build never reaches the live
+`dist`. It also keeps only the two most recent `dist.old.*` copies; fourteen had
+accumulated by December, at 730MB.
+
+**The manual steps below are still the fallback**, and still worth reading: they
+explain *why* each step exists, which the script only summarises. Run them by
+hand when GitHub is down, when you want to deploy without pushing, or when a
+deploy has gone wrong and you need to see each step. `bash deploy/deploy-website.sh`
+on the server does the same thing in one go.
+
 ## Read this first: there are two `dist` directories
 
 | Path | Belongs to | Served as | Process |
