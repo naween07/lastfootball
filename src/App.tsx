@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { FEATURES } from "./config/features";
 import { HelmetProvider } from "react-helmet-async";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -25,10 +24,7 @@ const TeamProfile = lazy(() => import("./pages/TeamProfile"));
 const PlayerCompare = lazy(() => import("./pages/PlayerCompare"));
 const PlayerProfile = lazy(() => import("./pages/PlayerProfile"));
 const LeagueProfile = lazy(() => import("./pages/LeagueProfile"));
-const PredictPage = lazy(() => import("./pages/PredictPage"));
-const Leaderboard = lazy(() => import("./pages/Leaderboard"));
 const WCFixtures = lazy(() => import("./pages/WCFixtures"));
-const FantasyWC = lazy(() => import("./pages/FantasyWC"));
 const NewsList = lazy(() => import("./pages/NewsList"));
 const NewsArticle = lazy(() => import("./pages/NewsArticle"));
 const WorldCup = lazy(() => import("./pages/WorldCup"));
@@ -94,13 +90,7 @@ function AppRoutes() {
             <Route path="/compare" element={<PlayerCompare />} />
             <Route path="/player/:playerId" element={<PlayerProfile />} />
             <Route path="/league/:leagueId" element={<LeagueProfile />} />
-            {/* Hidden during the account cutover; see src/config/features.ts.
-                Routed to NotFound rather than removed, so a stale link or an
-                old bookmark gets the normal 404 instead of a blank screen. */}
-            {FEATURES.predictions && <Route path="/predict" element={<PredictPage />} />}
-            {FEATURES.predictions && <Route path="/leaderboard" element={<Leaderboard />} />}
             <Route path="/worldcup/fixtures" element={<WCFixtures />} />
-            {FEATURES.fantasy && <Route path="/fantasy" element={<FantasyWC />} />}
             <Route path="/news" element={<NewsList />} />
             <Route path="/news/:slug" element={<NewsArticle />} />
             <Route path="/reports" element={<News />} />

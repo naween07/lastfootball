@@ -1,36 +1,24 @@
 /**
  * Features switched off during the account cutover.
  *
- * Phase 1c moved the website's accounts from Supabase to the app backend.
- * Three things were keyed to the Supabase user and have no backend equivalent
- * yet, so they are hidden rather than deleted: the pages still exist, the
- * routes still compile, and restoring one is flipping a boolean once its data
- * has a home.
+ * Phase 1c moved the website's accounts from Supabase to the app backend, and
+ * several features keyed to the Supabase user were hidden rather than deleted
+ * so they could be restored by flipping a boolean.
  *
- * Hidden rather than removed because the alternative is worse in both
- * directions -- leaving them visible shows a reader a feature that silently
- * returns nothing, and deleting them means rebuilding from scratch later
- * rather than reconnecting.
+ * Predictions, the leaderboard and fantasy were removed outright on 9 December
+ * 2026: they had seven, seven and three users, none active since October, and
+ * the decision was to rebuild properly one day rather than reconnect these.
+ * Their pages, routes, nav items, the match-page panel, the /api/leaderboard
+ * endpoint and the prediction and fantasy scoring jobs all went with them --
+ * the jobs were still running every five and thirty minutes against a quota
+ * the live site competes for.
+ *
+ * What remains is hidden rather than removed, for the original reason: showing
+ * a reader a feature that silently returns nothing is worse than hiding it,
+ * and deleting means rebuilding rather than reconnecting.
  */
 
 export const FEATURES = {
-  /**
-   * Predictions, the leaderboard, and the prediction panel on a match.
-   *
-   * Supabase `predictions` and `prediction_stats` are keyed by a uuid user id;
-   * the backend's ids are integers, so every query would pass a type the
-   * column cannot match. The backend has no predictions model at all yet --
-   * Phase 3 builds one. Seven users, last used 26 October.
-   */
-  predictions: false,
-
-  /**
-   * Fantasy. Retired rather than paused: three users, nothing since June, and
-   * not at the level of Fantasy Premier League or comparable products. A
-   * better version is worth building one day; this one is not worth carrying.
-   */
-  fantasy: false,
-
   /**
    * The notification bell in the header.
    *

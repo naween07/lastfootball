@@ -1214,18 +1214,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // API quota status (no rate limit)
-    if (path === '/api/leaderboard') {
-      try {
-        const key = SUPABASE_SERVICE_KEY;
-        const stats = await supabaseQueryWithKey('prediction_stats', 'select=*&order=total_points.desc&limit=50', 'GET', null, key);
-        return json(req, res, { leaderboard: stats || [] });
-      } catch (err) {
-        console.error('Leaderboard error:', err.message);
-        return json(req, res, { leaderboard: [] });
-      }
-    }
-
     // ─── LF Momentum series (memory read — zero upstream cost) ──────────
     if (path === '/api/momentum') {
       const fid = Number(url.searchParams.get('id'));
@@ -1660,8 +1648,6 @@ function logQuotaBudget() {
     ['WC stats warm',    Math.round(runsPerDay(300 * 1000) * 3), 'standings + topscorers + topassists (WC only)'],
     ['WC topstats',      Math.round(runsPerDay(300 * 1000) * 2), 'fixtures list + new finished (rest cached 30d, WC only)'],
     ['match reports',    Math.round(runsPerDay(20 * 60 * 1000) * 3), 'WC + today + yesterday'],
-    ['fantasy scoring',  Math.round(runsPerDay(30 * 60 * 1000) * 9), '1 list + up to 8 fixtures/run (WC only)'],
-    ['prediction score', Math.round(runsPerDay(5 * 60 * 1000) * 1), 'only unscored finished matches'],
   ];
 
   let total = 0;
@@ -1706,10 +1692,6 @@ server.listen(PORT, '127.0.0.1', async () => {
   // schedule instead of re-bursting on every view. Starts shortly after boot.
   setTimeout(liveDetailPoller, 30 * 1000);
   setInterval(liveDetailPoller, LIVE_DETAIL_POLL_MS);
-  // Start prediction scoring job
-  scorePredictions();
-  setInterval(scorePredictions, 5 * 60 * 1000); // Every 5 minutes
-  // Fantasy points job
   // The article sync and the preview generator were both removed on
   // 2026-11-23.
   //
@@ -3691,8 +3673,6 @@ async function buildSitemapXml() {
     // live and indexed; they just stop claiming to be the main event.
     { loc: '/worldcup', freq: 'yearly', pri: '0.4' },
     { loc: '/worldcup/fixtures', freq: 'yearly', pri: '0.3' },
-    { loc: '/predict', freq: 'daily', pri: '0.8' },
-    { loc: '/leaderboard', freq: 'daily', pri: '0.6' },
     { loc: '/compare', freq: 'weekly', pri: '0.7' },
     { loc: '/search', freq: 'weekly', pri: '0.6' },
   ];
@@ -3905,128 +3885,4 @@ function supabaseQueryWithKey(table, params = '', method = 'GET', body = null, k
     if (body) req.write(JSON.stringify(body));
     req.end();
   });
-}
-
-// ─── Prediction Scoring ─────────────────────────────────────────────────────
-
-async function scorePredictions() {
-  if (!backgroundJobsAllowed()) return; // non-essential — yields to the reserve
-  try {
-    // Get unscored predictions
-    const predictions = await supabaseQuery('predictions', 'points=is.null&select=*');
-    if (!predictions?.length) return;
-
-    // Group by match_id
-    const matchIds = [...new Set(predictions.map(p => p.match_id))];
-
-    for (const matchId of matchIds) {
-      try {
-        // Fetch match result from API
-        const result = await fetchUpstream('fixtures', { id: String(matchId) });
-        const fixture = result?.response?.[0];
-        if (!fixture) continue;
-
-        const status = fixture.fixture?.status?.short;
-        if (!['FT', 'AET', 'PEN'].includes(status)) continue; // Not finished yet
-
-        const actualHome = fixture.goals?.home;
-        const actualAway = fixture.goals?.away;
-        if (actualHome === null || actualAway === null) continue;
-
-        // Score each prediction for this match
-        const matchPreds = predictions.filter(p => p.match_id === matchId);
-
-        for (const pred of matchPreds) {
-          let points = 0;
-          const predHome = pred.home_score;
-          const predAway = pred.away_score;
-
-          // Exact score (winner + score both correct)
-          if (predHome === actualHome && predAway === actualAway) {
-            points = 3;
-          }
-          // Correct winner/draw but wrong score
-          else if (
-            (predHome > predAway && actualHome > actualAway) ||
-            (predHome < predAway && actualHome < actualAway) ||
-            (predHome === predAway && actualHome === actualAway)
-          ) {
-            points = 1;
-          }
-          // Wrong winner
-          else {
-            points = -1;
-          }
-
-          // Update prediction with points
-          await supabaseQuery(
-            'predictions',
-            `id=eq.${pred.id}`,
-            'PATCH',
-            { points, scored_at: new Date().toISOString() }
-          );
-
-          // Update leaderboard
-          await updateLeaderboard(pred.user_id, points, predHome === actualHome && predAway === actualAway);
-        }
-
-        console.log(`Scored ${matchPreds.length} predictions for match ${matchId}: ${actualHome}-${actualAway}`);
-      } catch (err) {
-        console.error(`Error scoring match ${matchId}:`, err.message);
-      }
-    }
-  } catch (err) {
-    console.error('Prediction scoring error:', err.message);
-  }
-}
-
-async function updateLeaderboard(userId, points, exactScore) {
-  try {
-    // Get current leaderboard entry
-    const entries = await supabaseQuery('prediction_leaderboard', `user_id=eq.${userId}&select=*`);
-    const entry = entries?.[0];
-
-    // Get user email as username
-    let username = 'Anonymous';
-    try {
-      const preds = await supabaseQuery('predictions', `user_id=eq.${userId}&select=home_team&limit=1`);
-      username = `User_${userId.slice(0, 6)}`;
-    } catch {}
-
-    if (entry) {
-      const newStreak = points > 0 ? (entry.current_streak + 1) : 0;
-      await supabaseQuery(
-        'prediction_leaderboard',
-        `user_id=eq.${userId}`,
-        'PATCH',
-        {
-          total_points: entry.total_points + points,
-          total_predictions: entry.total_predictions + 1,
-          correct_scores: entry.correct_scores + (exactScore ? 1 : 0),
-          correct_winners: entry.correct_winners + (points > 0 ? 1 : 0),
-          current_streak: newStreak,
-          best_streak: Math.max(entry.best_streak, newStreak),
-          updated_at: new Date().toISOString(),
-        }
-      );
-    } else {
-      await supabaseQuery(
-        'prediction_leaderboard',
-        '',
-        'POST',
-        {
-          user_id: userId,
-          username,
-          total_points: points,
-          total_predictions: 1,
-          correct_scores: exactScore ? 1 : 0,
-          correct_winners: points > 0 ? 1 : 0,
-          current_streak: points > 0 ? 1 : 0,
-          best_streak: points > 0 ? 1 : 0,
-        }
-      );
-    }
-  } catch (err) {
-    console.error(`Leaderboard update error for ${userId}:`, err.message);
-  }
 }
