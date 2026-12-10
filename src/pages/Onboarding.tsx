@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
-import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useFavorites } from '@/hooks/useFavorites';
 import { toast } from 'sonner';
 import { Search, Check, Loader2, ChevronRight } from 'lucide-react';
 
@@ -32,6 +32,7 @@ const POPULAR_TEAMS: TeamResult[] = [
 
 export default function Onboarding() {
   const { user, onboardingCompleted, completeOnboarding, loading } = useAuth();
+  const { toggleFavorite, isFavorite } = useFavorites();
   const [selectedTeams, setSelectedTeams] = useState<TeamResult[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<TeamResult[]>([]);
@@ -92,15 +93,12 @@ export default function Onboarding() {
   const handleContinue = async () => {
     setSaving(true);
     try {
-      if (selectedTeams.length > 0) {
-        const rows = selectedTeams.map(t => ({
-          user_id: user.id,
-          team_id: t.id,
-          team_name: t.name,
-          team_logo: t.logo,
-        }));
-        const { error } = await supabase.from('user_favorites').insert(rows);
-        if (error) throw error;
+      // Favourites live in the backend's `Follow` table since Phase 1c, which
+      // `toggleFavorite` writes along with this browser's copy. The Supabase
+      // `user_favorites` insert this replaced could not succeed any more: it
+      // was passing a backend integer id into a uuid column.
+      for (const t of selectedTeams) {
+        if (!isFavorite(t.id)) toggleFavorite(t.id, t.name, t.logo);
       }
       await completeOnboarding();
       toast.success('You\'re all set! 🎉');

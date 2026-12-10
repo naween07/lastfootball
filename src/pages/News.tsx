@@ -6,28 +6,15 @@ import OptimizedImage from '@/components/OptimizedImage';
 import { Article } from '@/types/article';
 import { fetchFootballNews, NewsItem } from '@/services/newsApi';
 import { fetchArticles } from '@/services/articlesApi';
-import { supabase } from '@/integrations/supabase/client';
-import { Flame, Clock, Loader2, Newspaper, FileText, ExternalLink, Globe } from 'lucide-react';
+import { Flame, Clock, Loader2, Newspaper, FileText, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-type Tab = 'reports' | 'trending' | 'sources';
+type Tab = 'reports' | 'trending';
 
-interface ExternalNews {
-  id: string;
-  title: string;
-  description: string | null;
-  url: string;
-  image_url: string | null;
-  source_name: string;
-  source_id: string | null;
-  published_at: string | null;
-  fetched_at: string;
-}
 
 export default function News() {
   const [articles, setArticles] = useState<Article[]>([]);
   const [externalNews, setExternalNews] = useState<NewsItem[]>([]);
-  const [sourceNews, setSourceNews] = useState<ExternalNews[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('reports');
 
@@ -35,12 +22,11 @@ export default function News() {
     let cancelled = false;
     const load = async (attempt = 1) => {
       try {
-        const [reportsResult, news, externalNewsResult] = await Promise.allSettled([
+        const [reportsResult, news] = await Promise.allSettled([
           // Match reports are saved server-side to the posts table (clickable, persistent)
           // Wrapped as { data } so the result handling below is unchanged.
           fetchArticles({ limit: 120, category: 'match-report' }).then((data) => ({ data })),
           fetchFootballNews(),
-          supabase.from('external_news').select('*').eq('is_archived', false).order('published_at', { ascending: false }).limit(50),
         ]);
         if (cancelled) return;
 
@@ -73,10 +59,6 @@ export default function News() {
         if (news.status === 'fulfilled') {
           setExternalNews(news.value);
         }
-
-        if (externalNewsResult.status === 'fulfilled' && externalNewsResult.value.data) {
-          setSourceNews(externalNewsResult.value.data);
-        }
       } catch {}
       if (!cancelled) setLoading(false);
     };
@@ -87,7 +69,6 @@ export default function News() {
   const tabs = [
     { id: 'reports' as Tab, label: 'Match Reports', icon: <FileText className="w-3.5 h-3.5" />, count: articles.length },
     { id: 'trending' as Tab, label: 'Trending', icon: <Flame className="w-3.5 h-3.5" />, count: externalNews.length },
-    { id: 'sources' as Tab, label: 'External Sources', icon: <Globe className="w-3.5 h-3.5" />, count: sourceNews.length },
   ];
 
   return (
@@ -177,33 +158,17 @@ export default function News() {
               </div>
             </div>
           )
-        ) : activeTab === 'trending' ? (
-          externalNews.length === 0 ? (
-            <div className="text-center py-20 text-muted-foreground">
-              <Flame className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p className="text-lg font-medium">No trending news</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {externalNews.map((item, idx) => (
-                <ExternalNewsCard key={idx} news={item} />
-              ))}
-            </div>
-          )
+        ) : externalNews.length === 0 ? (
+          <div className="text-center py-20 text-muted-foreground">
+            <Flame className="w-12 h-12 mx-auto mb-3 opacity-30" />
+            <p className="text-lg font-medium">No trending news</p>
+          </div>
         ) : (
-          sourceNews.length === 0 ? (
-            <div className="text-center py-20 text-muted-foreground">
-              <Globe className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p className="text-lg font-medium">No external news yet</p>
-              <p className="text-sm mt-1">News from various sources coming soon</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {sourceNews.map((item) => (
-                <SourceNewsCard key={item.id} news={item} />
-              ))}
-            </div>
-          )
+          <div className="space-y-3">
+            {externalNews.map((item, idx) => (
+              <ExternalNewsCard key={idx} news={item} />
+            ))}
+          </div>
         )}
       </main>
     </div>
@@ -301,39 +266,6 @@ function ExternalNewsCard({ news }: { news: NewsItem }) {
           <span className="text-[11px] font-medium text-orange-400">{news.source}</span>
           <span className="text-muted-foreground">·</span>
           <span className="text-[11px] text-muted-foreground">{formatTimeAgo(news.publishedAt)}</span>
-        </div>
-      </div>
-      <ExternalLink className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-1 opacity-0 group-hover:opacity-100 transition-opacity" />
-    </a>
-  );
-}
-
-function SourceNewsCard({ news }: { news: ExternalNews }) {
-  return (
-    <a
-      href={news.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex gap-3 p-3 rounded-xl border border-border bg-card hover:border-primary/30 hover:bg-card/80 transition-all group"
-    >
-      {news.image_url && (
-        <div className="w-24 h-20 rounded-lg overflow-hidden flex-shrink-0">
-          <img src={news.image_url} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" />
-        </div>
-      )}
-      <div className="flex-1 min-w-0">
-        <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-tight group-hover:text-primary transition-colors">
-          {news.title}
-        </h3>
-        {news.description && (
-          <p className="text-xs text-muted-foreground mt-1 line-clamp-1">{news.description}</p>
-        )}
-        <div className="flex items-center gap-2 mt-2">
-          <span className="text-[11px] font-medium text-primary">{news.source_name}</span>
-          <span className="text-muted-foreground">·</span>
-          <span className="text-[11px] text-muted-foreground">
-            {news.published_at ? formatTimeAgo(news.published_at) : formatTimeAgo(news.fetched_at)}
-          </span>
         </div>
       </div>
       <ExternalLink className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-1 opacity-0 group-hover:opacity-100 transition-opacity" />

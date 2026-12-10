@@ -3,12 +3,8 @@ import { Link } from 'react-router-dom';
 import Header from '@/components/Header';
 import SEOHead from '@/components/SEOHead';
 import OptimizedImage from '@/components/OptimizedImage';
-import { useAuth } from '@/hooks/useAuth';
-import { FEATURES } from '@/config/features';
-import { supabase } from '@/integrations/supabase/client';
-import { Trophy, Calendar, MapPin, Users, Clock, ChevronRight, Check, Zap, Swords } from 'lucide-react';
+import { Trophy, Calendar, MapPin, Clock, ChevronRight, Check, Zap, Swords } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
 import Flag from '@/components/Flag';
 import KnockoutBracket from '@/components/stats/KnockoutBracket';
 
@@ -96,12 +92,7 @@ const LIVE_STATUSES = new Set(['1H', '2H', 'HT', 'ET', 'BT', 'P', 'LIVE', 'INT']
 const KNOCKOUT_ORDER = ['Round of 32', 'Round of 16', 'Quarter-finals', 'Semi-finals', '3rd Place Final', 'Final'];
 
 export default function WorldCup() {
-  const { user } = useAuth();
-  const [selectedTeam, setSelectedTeam] = useState<string | null>(null);
-  const [enrolled, setEnrolled] = useState(false);
-  const [enrolling, setEnrolling] = useState(false);
   const [countdown, setCountdown] = useState(getCountdown());
-  const [enrollCount, setEnrollCount] = useState(0);
 
   // ── Live tournament data — the SAME server-cached calls /stats and
   // /worldcup/fixtures use, so every World Cup surface updates together.
@@ -214,68 +205,6 @@ export default function WorldCup() {
     return () => clearInterval(timer);
   }, []);
 
-  // Load user's enrollment
-  useEffect(() => {
-    // Retired in the account cutover; see src/config/features.ts.
-    if (!FEATURES.worldCupEnrolment) return;
-    if (!user) return;
-    const load = async () => {
-      try {
-        const { data } = await supabase
-          .from('wc_enrollments')
-          .select('team_code')
-          .eq('user_id', user.id)
-          .maybeSingle();
-        if (data) {
-          setSelectedTeam(data.team_code);
-          setEnrolled(true);
-        }
-      } catch {}
-    };
-    load();
-  }, [user]);
-
-  // Get total enrollment count
-  useEffect(() => {
-    if (!FEATURES.worldCupEnrolment) return;
-    const load = async () => {
-      try {
-        const { count } = await supabase
-          .from('wc_enrollments')
-          .select('*', { count: 'exact', head: true });
-        if (count) setEnrollCount(count);
-      } catch {}
-    };
-    load();
-  }, [enrolled]);
-
-  const handleEnroll = async () => {
-    if (!FEATURES.worldCupEnrolment) return;
-    if (!user) {
-      toast.error('Please sign in to pick your team!');
-      return;
-    }
-    if (!selectedTeam) {
-      toast.error('Pick a team to support!');
-      return;
-    }
-    setEnrolling(true);
-    try {
-      const { error } = await supabase.from('wc_enrollments').upsert({
-        user_id: user.id,
-        team_code: selectedTeam,
-        team_name: ALL_TEAMS.find(t => t.code === selectedTeam)?.name || selectedTeam,
-      }, { onConflict: 'user_id' });
-      if (error) throw error;
-      setEnrolled(true);
-      toast.success(`You're supporting ${ALL_TEAMS.find(t => t.code === selectedTeam)?.name}! 🎉`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to enroll');
-    } finally {
-      setEnrolling(false);
-    }
-  };
-
   const tournamentStarted = Date.now() >= WC_START;
 
   return (
@@ -350,87 +279,12 @@ export default function WorldCup() {
             <div className="flex items-center justify-center gap-6 text-sm text-gray-400">
               <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5 text-amber-400" /> June 11 – July 19</span>
               <span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-amber-400" /> USA · Canada · Mexico</span>
-              <span className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-amber-400" /> {enrollCount} fans enrolled</span>
             </div>
             <div className="flex flex-wrap justify-center gap-3 mt-4">
               <Link to="/worldcup/fixtures" className="px-5 py-2.5 rounded-lg bg-[#00ff87] text-black text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-opacity">
                 📅 Schedule & Bracket
               </Link>
-              <Link to="/predict" className="px-5 py-2.5 rounded-lg bg-amber-500 text-black text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-opacity">
-                🎯 Predict & Win
-              </Link>
-              <Link to="/fantasy" className="px-5 py-2.5 rounded-lg bg-purple-500 text-white text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-opacity">
-                ⚽ Fantasy WC
-              </Link>
             </div>
-          </div>
-        </section>
-
-        {/* Enrollment section */}
-        <section className="container max-w-5xl mx-auto px-4 -mt-6 relative z-10">
-          <div className="bg-card border border-border rounded-xl p-5 sm:p-6">
-            {enrolled ? (
-              <div className="text-center py-4">
-                <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-primary/10 mb-3">
-                  <Check className="w-7 h-7 text-primary" />
-                </div>
-                <h2 className="text-lg font-bold text-foreground mb-1">You're In!</h2>
-                <p className="text-sm text-muted-foreground mb-3">
-                  Supporting <span className="font-bold text-foreground inline-flex items-center gap-1.5">{selectedTeam && <Flag code={selectedTeam} size={20} />} {ALL_TEAMS.find(t => t.code === selectedTeam)?.name}</span>
-                </p>
-                <button
-                  onClick={() => { setEnrolled(false); }}
-                  className="text-xs text-muted-foreground hover:text-primary transition-colors underline"
-                >
-                  Change team
-                </button>
-              </div>
-            ) : (
-              <>
-                <h2 className="text-lg font-bold text-foreground text-center mb-1">
-                  {user ? 'Pick Your Team' : 'Join the World Cup'}
-                </h2>
-                <p className="text-sm text-muted-foreground text-center mb-5">
-                  {user ? 'Choose the nation you\'re supporting this summer' : 'Sign in to pick your team and make predictions'}
-                </p>
-
-                {user ? (
-                  <>
-                    {/* Searchable team picker */}
-                    <TeamPicker
-                      teams={ALL_TEAMS}
-                      selected={selectedTeam}
-                      onSelect={setSelectedTeam}
-                    />
-
-                    <button
-                      onClick={handleEnroll}
-                      disabled={!selectedTeam || enrolling}
-                      className={cn(
-                        'w-full h-11 rounded-xl font-bold text-sm transition-all mt-4',
-                        selectedTeam
-                          ? 'bg-amber-500 text-black hover:bg-amber-400 active:scale-[0.98]'
-                          : 'bg-secondary text-muted-foreground cursor-not-allowed',
-                      )}
-                    >
-                      {enrolling ? 'Enrolling...' : selectedTeam
-                        ? `Support ${ALL_TEAMS.find(t => t.code === selectedTeam)?.name} 🏆`
-                        : 'Select a team above'}
-                    </button>
-                  </>
-                ) : (
-                  <div className="text-center">
-                    <Link
-                      to="/auth"
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 text-black font-bold text-sm hover:bg-amber-400 transition-colors"
-                    >
-                      Sign Up to Pick Your Team
-                      <ChevronRight className="w-4 h-4" />
-                    </Link>
-                  </div>
-                )}
-              </>
-            )}
           </div>
         </section>
 
@@ -542,8 +396,7 @@ export default function WorldCup() {
                         );
                         const cls = cn(
                           'flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors',
-                          r.rank <= 2 ? 'bg-[#39ff14]/[0.04]' : '',
-                          code && selectedTeam === code ? 'ring-1 ring-primary/30' : ''
+                          r.rank <= 2 ? 'bg-[#39ff14]/[0.04]' : ''
                         );
                         return code ? (
                           <Link key={r.team?.id || r.team?.name} to={`/worldcup/team/${code.toLowerCase()}`} className={cn(cls, 'hover:bg-secondary/30')}>
@@ -570,16 +423,10 @@ export default function WorldCup() {
                       <Link
                         key={team.code}
                         to={`/worldcup/team/${team.code.toLowerCase()}`}
-                        className={cn(
-                          'flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-secondary/30 transition-colors',
-                          selectedTeam === team.code && 'bg-primary/5',
-                        )}
+                        className="flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-secondary/30 transition-colors"
                       >
                         <Flag code={team.code} size={24} />
                         <span className="text-[13px] font-medium text-foreground flex-1 hover:text-primary transition-colors">{team.name}</span>
-                        {selectedTeam === team.code && (
-                          <span className="text-[9px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded">YOUR TEAM</span>
-                        )}
                       </Link>
                     ))}
                   </div>
@@ -743,103 +590,6 @@ export default function WorldCup() {
 }
 
 // ─── Searchable Team Picker ─────────────────────────────────────────────────
-function TeamPicker({
-  teams, selected, onSelect,
-}: {
-  teams: { name: string; code: string; flag: string }[];
-  selected: string | null;
-  onSelect: (code: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const ref = React.useRef<HTMLDivElement>(null);
-
-  const filtered = search
-    ? teams.filter(t => t.name.toLowerCase().includes(search.toLowerCase()) || t.code.toLowerCase().includes(search.toLowerCase()))
-    : teams;
-
-  const selectedTeam = teams.find(t => t.code === selected);
-
-  // Close on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
-
-  return (
-    <div ref={ref} className="relative">
-      {/* Selected / trigger button */}
-      <button
-        onClick={() => { setOpen(!open); setSearch(''); }}
-        className={cn(
-          'w-full flex items-center gap-3 px-4 py-3 rounded-xl border transition-colors text-left',
-          open ? 'border-amber-500/50 bg-secondary/50' : 'border-border bg-secondary/30 hover:bg-secondary/50',
-        )}
-      >
-        {selectedTeam ? (
-          <>
-            <Flag code={selectedTeam.code} size={28} />
-            <span className="text-sm font-bold text-foreground flex-1">{selectedTeam.name}</span>
-            <span className="text-[10px] text-muted-foreground bg-secondary px-2 py-0.5 rounded">Change</span>
-          </>
-        ) : (
-          <>
-            <span className="text-2xl">🌍</span>
-            <span className="text-sm text-muted-foreground flex-1">Search and select your team...</span>
-            <ChevronRight className={cn('w-4 h-4 text-muted-foreground transition-transform', open && 'rotate-90')} />
-          </>
-        )}
-      </button>
-
-      {/* Dropdown */}
-      {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 bg-card border border-border rounded-xl shadow-xl z-50 overflow-hidden">
-          {/* Search input */}
-          <div className="p-2 border-b border-border/30">
-            <input
-              type="text"
-              placeholder="Search country..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-secondary/50 border border-border text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-amber-500/50"
-              autoFocus
-            />
-          </div>
-
-          {/* Team list */}
-          <div className="max-h-[280px] overflow-y-auto">
-            {filtered.length > 0 ? (
-              filtered.map(team => (
-                <button
-                  key={team.code}
-                  onClick={() => { onSelect(team.code); setOpen(false); setSearch(''); }}
-                  className={cn(
-                    'w-full flex items-center gap-3 px-4 py-2.5 transition-colors text-left',
-                    selected === team.code
-                      ? 'bg-amber-500/10 text-foreground'
-                      : 'hover:bg-secondary/50 text-foreground/80',
-                  )}
-                >
-                  <Flag code={team.code} size={24} />
-                  <span className="text-sm font-medium flex-1">{team.name}</span>
-                  {selected === team.code && (
-                    <Check className="w-4 h-4 text-amber-400" />
-                  )}
-                </button>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground text-center py-4">No teams found</p>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function CountdownUnit({ value, label }: { value: number; label: string }) {
   return (
     <div className="flex flex-col items-center">

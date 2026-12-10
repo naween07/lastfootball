@@ -28,32 +28,6 @@ function prevSeason(date = new Date()) {
 }
 
 const API_KEY = process.env.API_FOOTBALL_KEY;
-const SUPABASE_URL = 'https://ehfyctoaudhyrjxbftty.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVoZnljdG9hdWRoeXJqeGJmdHR5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzcwMjU4NjAsImV4cCI6MjA5MjYwMTg2MH0.0AoYP0nhrYWuLhSVGwRdHKSfNVQa-jJw0E4EZKWtTGU';
-
-/**
- * The service key, with no fallback to the publishable one.
- *
- * Every write used to take the service key or, failing that, the
- * publishable one -- in seventeen places. The variable was never set on the
- * server, so all of them ran as `anon`, and the article sync only worked
- * because a policy on `posts` let anyone insert a published match report.
- * That policy was therefore load-bearing, and it also meant anybody holding
- * the publishable key, which is compiled into the site's JavaScript, could
- * publish an article here with any title, slug and body.
- *
- * Falling back turned a missing setting into a silent downgrade of
- * authority, with no failure to notice. Without the key, writes now fail
- * and the server says so on startup.
- */
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || '';
-if (!SUPABASE_SERVICE_KEY) {
-  console.error(
-    '[CONFIG] SUPABASE_SERVICE_KEY is not set. Every write to Supabase will be ' +
-    'refused by row-level security: the article sync, push subscriptions and ' +
-    'fantasy scoring will all fail until it is added to .env.',
-  );
-}
 
 if (!API_KEY) {
   console.error('Missing API_FOOTBALL_KEY env var');
@@ -285,18 +259,53 @@ async function detectLiveEventsAndNotify(liveData, todayData) {
   if (events.length) await sendPushEvents(events);
 }
 
+// ─── Web push subscriptions ─────────────────────────────────────────────────
+// One JSON file per subscription under server/.push-subs, local since 10
+// December 2026. These were rows in Supabase `push_subscriptions`. A browser
+// push endpoint and its keys are credentials for one browser on one machine,
+// and the only thing that ever reads them is the sender in this process, so
+// they stay on the box that sends.
+const PUSH_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '.push-subs');
+try {
+  fs.mkdirSync(PUSH_DIR, { recursive: true });
+} catch (e) {
+  console.error('[PUSH] mkdir failed, subscriptions cannot be stored this run:', e.message);
+}
+// Endpoints are URLs a few hundred characters long, past what a filename holds,
+// so the file is named by their digest.
+const pushFile = (endpoint) =>
+  path.join(PUSH_DIR, crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 32) + '.json');
+
+function savePushSub(row) {
+  const target = pushFile(row.endpoint);
+  fs.writeFileSync(`${target}.tmp`, JSON.stringify(row));
+  fs.renameSync(`${target}.tmp`, target);
+}
+
+function deletePushSub(endpoint) {
+  try { fs.unlinkSync(pushFile(endpoint)); } catch { /* already gone */ }
+}
+
+/** Every stored subscription. Unreadable files are skipped: a subscription that
+ *  cannot be parsed cannot be sent to either. */
+function allPushSubs() {
+  try {
+    return fs.readdirSync(PUSH_DIR)
+      .filter(n => n.endsWith('.json'))
+      .map((n) => {
+        try { return JSON.parse(fs.readFileSync(path.join(PUSH_DIR, n), 'utf8')); } catch { return null; }
+      })
+      .filter(r => r && r.endpoint && r.keys);
+  } catch { return []; }
+}
+
 async function sendPushEvents(events) {
   try {
-    const SVC = SUPABASE_SERVICE_KEY;
-    const allTeamIds = [...new Set(events.flatMap(e => e.teamIds))];
-    if (!allTeamIds.length) return;
-    // PostgREST array-overlap: subscriptions whose team_ids intersect the event teams.
-    const subs = await supabaseQueryWithKey(
-      'push_subscriptions',
-      `team_ids=ov.{${allTeamIds.join(',')}}&select=endpoint,keys,team_ids`,
-      'GET', null, SVC
-    );
-    if (!Array.isArray(subs) || !subs.length) return;
+    const allTeamIds = new Set(events.flatMap(e => e.teamIds));
+    if (!allTeamIds.size) return;
+    // Subscriptions whose followed teams intersect the teams these events are about.
+    const subs = allPushSubs().filter(s => (s.team_ids || []).some(id => allTeamIds.has(id)));
+    if (!subs.length) return;
 
     let sent = 0, pruned = 0;
     for (const s of subs) {
@@ -312,7 +321,7 @@ async function sendPushEvents(events) {
         } catch (err) {
           if (err?.statusCode === 404 || err?.statusCode === 410) {
             pruned++;
-            supabaseQueryWithKey('push_subscriptions', 'endpoint=eq.' + encodeURIComponent(s.endpoint), 'DELETE', null, SVC).catch(() => {});
+            deletePushSub(s.endpoint);
             break; // expired/unsubscribed endpoint — stop sending to it
           }
         }
@@ -488,7 +497,7 @@ function utcDateStr(ts = Date.now()) {
 }
 // Persist today's running quota state every 15 min (and seal the final number at
 // the midnight rollover) so "how much did we use yesterday / last Tuesday?" is a
-// query, not archaeology. Rows live in cache_snapshots as quota_day:YYYY-MM-DD.
+// query, not archaeology. Stored under server/.snapshots as quota_day:YYYY-MM-DD.
 async function saveQuotaDaySnapshot(dateStr) {
   try {
     if (!quota.daily.limit) return;
@@ -1237,14 +1246,13 @@ const server = http.createServer(async (req, res) => {
         const teamIds = Array.isArray(b.teamIds)
           ? [...new Set(b.teamIds.filter((n) => Number.isInteger(n)))].slice(0, 100)
           : [];
-        const SVC = SUPABASE_SERVICE_KEY;
-        await supabaseQueryWithKey('push_subscriptions', 'on_conflict=endpoint', 'POST', {
+        savePushSub({
           endpoint: sub.endpoint,
           keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
           team_ids: teamIds,
           user_id: b.userId || null,
           updated_at: new Date().toISOString(),
-        }, SVC);
+        });
         return json(req, res, { ok: true, teams: teamIds.length });
       } catch (e) {
         console.error('[PUSH] subscribe error:', e.message);
@@ -1255,8 +1263,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const b = JSON.parse((await readBody(req)) || '{}');
         if (!b.endpoint) return error(req, res, 400, 'endpoint required');
-        const SVC = SUPABASE_SERVICE_KEY;
-        await supabaseQueryWithKey('push_subscriptions', 'endpoint=eq.' + encodeURIComponent(b.endpoint), 'DELETE', null, SVC);
+        deletePushSub(b.endpoint);
         return json(req, res, { ok: true });
       } catch {
         return error(req, res, 500, 'Unsubscribe failed');
@@ -1273,10 +1280,7 @@ const server = http.createServer(async (req, res) => {
 
     if (path === '/api/quota-history') {
       try {
-        const SVC = SUPABASE_SERVICE_KEY;
-        const rows = await supabaseQueryWithKey('cache_snapshots',
-          'key=like.quota_day:*&select=key,data,updated_at&order=key.desc&limit=14', 'GET', null, SVC);
-        return json(req, res, { days: (rows || []).map(r => r.data) });
+        return json(req, res, { days: readQuotaDays(14) });
       } catch (e) {
         return json(req, res, { error: e.message }, 500);
       }
@@ -2174,22 +2178,63 @@ async function buildHomepageData(tz) {
 }
 
 // ─── Persistent snapshots (survive restarts, zero API cost) ─────────────────
+// One JSON file per key under server/.snapshots, local since 10 December 2026.
+// These were rows in Supabase `cache_snapshots`: an HTTP round trip to another
+// provider, on every save, to store data this process already held in memory --
+// for a cache that belongs to this one box and is rebuilt from the API anyway.
+const SNAPSHOT_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '.snapshots');
+try {
+  fs.mkdirSync(SNAPSHOT_DIR, { recursive: true });
+} catch (e) {
+  console.error('[SNAPSHOT] mkdir failed, snapshots disabled this run:', e.message);
+}
+const snapshotFile = (key) => path.join(SNAPSHOT_DIR, encodeURIComponent(key) + '.json');
+
+/** One stored row, or null if the file is missing or unreadable. A snapshot is a
+ *  cache entry, so a bad one is dropped rather than raised: the API refills it. */
+function readSnapshotFile(name) {
+  try {
+    const row = JSON.parse(fs.readFileSync(path.join(SNAPSHOT_DIR, name), 'utf8'));
+    return row && row.key ? row : null;
+  } catch { return null; }
+}
+
+/** The last `limit` sealed quota days, newest first. Read here rather than in the
+ *  request handler, where `path` is a local variable shadowing the module. */
+function readQuotaDays(limit = 14) {
+  try {
+    const prefix = encodeURIComponent('quota_day:');
+    return fs.readdirSync(SNAPSHOT_DIR)
+      .filter(n => n.startsWith(prefix) && n.endsWith('.json'))
+      .sort().reverse().slice(0, limit)
+      .map(readSnapshotFile).filter(Boolean).map(r => r.data);
+  } catch { return []; }
+}
+
 let _snapshotDebounce = {};
 function saveSnapshot(key, data) {
-  // Debounce writes per key to avoid hammering the DB (max once per 60s per key)
+  // Debounce writes per key (max once per 60s per key)
   const now = Date.now();
   if (_snapshotDebounce[key] && now - _snapshotDebounce[key] < 60000) return;
   _snapshotDebounce[key] = now;
-  const SVC = SUPABASE_SERVICE_KEY;
-  const body = { key, data, updated_at: new Date().toISOString() };
-  supabaseQueryWithKey('cache_snapshots', 'on_conflict=key', 'POST', body, SVC)
-    .catch(e => console.error('[SNAPSHOT] save error:', e.message));
+  const row = { key, data, updated_at: new Date().toISOString() };
+  // Write then rename, so a restart in the middle of a write cannot leave a
+  // truncated file to fail parsing on the next startup.
+  const target = snapshotFile(key);
+  try {
+    fs.writeFileSync(`${target}.tmp`, JSON.stringify(row));
+    fs.renameSync(`${target}.tmp`, target);
+  } catch (e) {
+    console.error('[SNAPSHOT] save error:', e.message);
+  }
 }
 
 async function loadSnapshotsIntoCache() {
   try {
-    const SVC = SUPABASE_SERVICE_KEY;
-    const rows = await supabaseQueryWithKey('cache_snapshots', 'select=key,data,updated_at', 'GET', null, SVC);
+    const rows = fs.readdirSync(SNAPSHOT_DIR)
+      .filter(n => n.endsWith('.json'))
+      .map(readSnapshotFile)
+      .filter(Boolean);
     if (Array.isArray(rows)) {
       for (const r of rows) {
         if (!r.key || !r.data) continue;
@@ -2220,19 +2265,13 @@ async function loadSnapshotsIntoCache() {
 }
 
 // Cold-path only: pull the persisted homepage snapshot straight from the DB (zero API
-// cost). Throttled to once per 30s so a burst of cold requests can't hammer Postgres.
+// cost). Throttled to once per 30s so a burst of cold requests isn't a re-read each.
 async function loadHomepageSnapshotOnce(cacheKey) {
   const now = Date.now();
   if (now - _homepageSnapLoadAt < 30000) return homepageAgg?.data || null;
   _homepageSnapLoadAt = now;
   try {
-    const SVC = SUPABASE_SERVICE_KEY;
-    const rows = await supabaseQueryWithKey(
-      'cache_snapshots',
-      `select=data,updated_at&key=eq.${encodeURIComponent(cacheKey)}`,
-      'GET', null, SVC
-    );
-    const row = Array.isArray(rows) ? rows[0] : null;
+    const row = readSnapshotFile(`${encodeURIComponent(cacheKey)}.json`);
     if (row?.data) {
       homepageAgg = { data: row.data, at: Date.parse(row.updated_at) || now };
       cacheSet(cacheKey, row.data, { fresh: 60, stale: 300 });
@@ -3851,38 +3890,3 @@ async function writeArticleFiles(full = false) {
 
 
 
-function supabaseQuery(table, params = '', method = 'GET', body = null) {
-  return supabaseQueryWithKey(table, params, method, body, SUPABASE_KEY);
-}
-
-function supabaseQueryWithKey(table, params = '', method = 'GET', body = null, key = SUPABASE_KEY) {
-  return new Promise((resolve, reject) => {
-    const url = new URL(`${SUPABASE_URL}/rest/v1/${table}${params ? '?' + params : ''}`);
-    const options = {
-      method,
-      headers: {
-        'apikey': key,
-        'Authorization': `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        'Prefer': method === 'POST' ? 'resolution=merge-duplicates' : (method === 'GET' ? '' : 'return=minimal'),
-      },
-    };
-    // Remove empty headers
-    Object.keys(options.headers).forEach(k => { if (!options.headers[k]) delete options.headers[k]; });
-
-    const req = https.request(url, options, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        try {
-          resolve(data ? JSON.parse(data) : []);
-        } catch {
-          resolve([]);
-        }
-      });
-    });
-    req.on('error', reject);
-    if (body) req.write(JSON.stringify(body));
-    req.end();
-  });
-}

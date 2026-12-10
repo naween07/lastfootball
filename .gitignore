@@ -42,3 +42,7 @@ coverage/
 .vapid.json
 .indexnow.json
 .env.template
+
+# ─── Runtime caches, written by the server, never committed ───────────────────
+server/.snapshots/
+server/.push-subs/

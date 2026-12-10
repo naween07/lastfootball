@@ -3,8 +3,6 @@ import { Search, Star, BarChart3, Flame, Menu, X as XIcon, ChevronRight } from '
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useFavorites } from '@/hooks/useFavorites';
-import { FEATURES } from '@/config/features';
-import NotificationBell from './NotificationBell';
 import UserMenu from './UserMenu';
 import ThemeToggle from './ThemeToggle';
 import { cn } from '@/lib/utils';
@@ -66,7 +64,6 @@ export default function Header() {
             <ThemeToggle />
             {user ? (
               <>
-                {FEATURES.notifications && <NotificationBell />}
                 <UserMenu />
               </>
             ) : (
@@ -78,7 +75,6 @@ export default function Header() {
 
           {/* Mobile right */}
           <div className="md:hidden flex items-center gap-1 shrink-0">
-            {user && FEATURES.notifications && <NotificationBell />}
             {user && <UserMenu />}
             {!user && (
               <Link to="/auth" className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity">
