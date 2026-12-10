@@ -41,7 +41,6 @@ export default defineConfig(() => ({
 
           // Data layer
           "vendor-query": ["@tanstack/react-query"],
-          "vendor-supabase": ["@supabase/supabase-js"],
 
           // UI primitives — large but stable, benefits from long cache
           "vendor-radix": [
