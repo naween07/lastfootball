@@ -1875,7 +1875,22 @@ async function fetchMatchAggregate(fixtureId) {
   // scoreline itself stays current via the live=all list.
   const liveSecs = Math.ceil(LIVE_DETAIL_POLL_MS / 1000);
   const LIVE_TTL = { fresh: liveSecs, stale: 900 };
-  cacheSet(cacheKey, result, isLive ? LIVE_TTL : FINISHED_TTL);
+
+  // A paced refusal and a fixture that genuinely does not exist both arrive here
+  // as the same empty shape, and telling them apart is the whole point. Storing
+  // the first under FINISHED_TTL gave a rate-limiter decision a thirty-day lease:
+  // the low tier refuses old-match builds first, by design, and the empty result
+  // it produced was then cached as immutable finished-match data. Every later
+  // view, reader or crawler, served "Match not found" from that cache for a
+  // month. 1,654 match pages were sitting in Search Console as soft 404s on
+  // 10 December 2026 because of it, with their fixtures available the whole time.
+  //
+  // So: never asked -> store nothing and let the next view try again. Asked and
+  // told there is no such fixture -> that is a real answer, but a short-lived one.
+  if (fixture.status !== 'fulfilled') return result;
+  const NOT_FOUND_TTL = { fresh: 3600, stale: 3600 };
+  const haveFixture = !!result.fixture?.response?.length;
+  cacheSet(cacheKey, result, haveFixture ? (isLive ? LIVE_TTL : FINISHED_TTL) : NOT_FOUND_TTL);
   return result;
 }
 
