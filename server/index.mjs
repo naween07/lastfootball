@@ -9,6 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 import { goalSide } from './goalSide.mjs';
+import { removeWithdrawnArticles, removeEmptyHubs } from './withdrawnPages.mjs';
 
 const PORT = 3001;
 const API_BASE = 'https://v3.football.api-sports.io';
@@ -3687,6 +3688,7 @@ async function writeHubFiles() {
 
     let written = 0;
     let skipped = 0;
+    const writtenHubs = new Set();
     for (const [key, rows] of byHub) {
       const sep = key.indexOf(':');
       const kind = key.slice(0, sep);
@@ -3702,10 +3704,19 @@ async function writeHubFiles() {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
         written++;
+        writtenHubs.add(`${segment}/${id}`);
       } catch { skipped++; }
     }
     console.log(`[PRERENDER] Wrote ${written} hub page(s) to ${distRoot}` +
       (skipped ? `, skipped ${skipped}` : ''));
+
+    await removeEmptyHubs({
+      distRoot,
+      written: writtenHubs,
+      segments: HUB_SEGMENTS,
+      minArticles: (kind) => (kind === 'PLAYER' ? MIN_PLAYER_HUB_ARTICLES : 1),
+      backendQuery,
+    });
   } catch (e) {
     console.error('[PRERENDER] writeHubFiles error:', e.message);
   }
@@ -3869,6 +3880,8 @@ async function writeArticleFiles(full = false) {
     const posts = await fetchPublishedList();
     if (!Array.isArray(posts)) return;
 
+    await removeWithdrawnArticles({ newsDir, published: new Set(posts.map((p) => p.slug)), backendQuery });
+
     let written = 0, skipped = 0;
     for (const p of posts) {
       if (!p.slug) continue;
@@ -3889,6 +3902,10 @@ async function writeArticleFiles(full = false) {
       }
 
       try {
+        // The cached page outlives the half hour between passes. Without this, a
+        // correction made soon after publishing rewrote the OLD text with a new
+        // file time, and the check above then called it current from then on.
+        cache.delete('prerender:' + p.slug);
         const html = await prerenderArticle(p.slug);
         if (!html) continue;
         // Write both /news/<slug>.html and /news/<slug>/index.html so try_files matches
