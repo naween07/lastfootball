@@ -1224,6 +1224,16 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // What memory already holds for a match, for the backend to keep. Never
+    // fetches. A separate path rather than a flag on /api/match, so a version
+    // of this server without it answers 404 instead of fetching.
+    if (path === '/api/match-cached') {
+      const aggKey = `agg_match_${url.searchParams.get('id')}`;
+      const held = isInternal && (cacheGet(aggKey) || lastGood.get(aggKey));
+      if (!held) return error(req, res, 404, 'Not found');
+      return json(req, res, held.data);
+    }
+
     // ─── LF Momentum series (memory read — zero upstream cost) ──────────
     if (path === '/api/momentum') {
       const fid = Number(url.searchParams.get('id'));
