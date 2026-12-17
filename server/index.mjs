@@ -9,6 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 import { goalSide } from './goalSide.mjs';
+import { needsFetch } from './matchForBackend.mjs';
 import { removeWithdrawnArticles, removeEmptyHubs } from './withdrawnPages.mjs';
 
 const PORT = 3001;
@@ -586,6 +587,10 @@ function fetchWithHeaders(url, headers) {
 // ceiling; everything else is refused at 85% and the caller's existing
 // last-good/stale fallbacks serve the response instead.
 const HOURLY_BUDGET = 280;
+// The report job's ceiling. Above normal traffic, so a busy evening no longer
+// costs it the match data, and 20 short of the top so the live scores list
+// (one call every 3 minutes) keeps refreshing for the rest of the hour.
+const REPORT_CEILING = HOURLY_BUDGET - 20;
 let _paceWindow = { start: Date.now(), spent: 0 };
 function _isEssentialCall(endpoint, params, opts) {
   if (opts?.essential) return true;
@@ -599,9 +604,10 @@ function paceAllows(endpoint, params, opts) {
   // practice mostly crawler breadth on old pages) stops at ~54% so bots throttle
   // FIRST and reports/previews never starve behind them again (2026-07-07 night).
   const ceiling = _isEssentialCall(endpoint, params, opts) ? HOURLY_BUDGET
+    : opts?.tier === 'report' ? REPORT_CEILING
     : opts?.tier === 'low' ? Math.floor(HOURLY_BUDGET * 0.54)
     : Math.floor(HOURLY_BUDGET * 0.85);
-  return _paceWindow.spent < ceiling;
+  return _paceWindow.spent + (opts?.calls ?? 1) <= ceiling;
 }
 
 async function fetchUpstream(endpoint, params, opts) {
@@ -680,11 +686,11 @@ async function cachedUpstream(endpoint, params, ttl) {
   }
 }
 
-async function revalidate(cacheKey, endpoint, params, ttl) {
+async function revalidate(cacheKey, endpoint, params, ttl, opts) {
   const existing = inflight.get(cacheKey);
   if (existing) return existing;
 
-  const promise = fetchUpstream(endpoint, params)
+  const promise = fetchUpstream(endpoint, params, opts)
     .then(data => {
       cacheSet(cacheKey, data, ttl);
       inflight.delete(cacheKey);
@@ -1224,14 +1230,35 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // What memory already holds for a match, for the backend to keep. Never
-    // fetches. A separate path rather than a flag on /api/match, so a version
-    // of this server without it answers 404 instead of fetching.
+    // What memory already holds for a match, for the backend to keep. Fetches
+    // only when asked to with `fetch=1`, which the report job does for matches
+    // that have finished; a refusal says why, so the job can log it. A separate
+    // path rather than a flag on /api/match, so a version of this server
+    // without it answers 404 instead of fetching.
     if (path === '/api/match-cached') {
-      const aggKey = `agg_match_${url.searchParams.get('id')}`;
-      const held = isInternal && (cacheGet(aggKey) || lastGood.get(aggKey));
-      if (!held) return error(req, res, 404, 'Not found');
-      return json(req, res, held.data);
+      const id = url.searchParams.get('id');
+      if (!isInternal || !/^\d+$/.test(id || '')) return error(req, res, 404, 'Not found');
+      const aggKey = `agg_match_${id}`;
+      const held = () => (cacheGet(aggKey) || lastGood.get(aggKey))?.data;
+      let problem = null;
+      if (url.searchParams.get('fetch') === '1' && needsFetch(held())) {
+        // All five calls or none: a match fetched in part would be held that
+        // way for a month. `reserve` is what the job still needs for reports
+        // it has yet to write, which come before keeping a match.
+        const reserve = Math.max(0, parseInt(url.searchParams.get('reserve'), 10) || 0);
+        if (!userFetchAllowed()) problem = 'daily API quota is at its reserve';
+        else if (!paceAllows('fixtures', { id }, { tier: 'report', calls: 5 + reserve })) {
+          problem = `hourly API limit reached (${_paceWindow.spent}/${HOURLY_BUDGET})`;
+        } else {
+          let p = inflight.get(aggKey);
+          if (!p) { p = fetchMatchAggregate(id, 'report').finally(() => inflight.delete(aggKey)); inflight.set(aggKey, p); }
+          await p;
+          problem = 'API-Football did not answer';
+        }
+      }
+      const data = held();
+      if (data) return json(req, res, data);
+      return problem ? error(req, res, 503, problem) : error(req, res, 404, 'Not found');
     }
 
     // ─── LF Momentum series (memory read — zero upstream cost) ──────────
@@ -1453,7 +1480,13 @@ const server = http.createServer(async (req, res) => {
         // generic path below, which itself respects the floor.
       }
 
-      const entry = cacheGet(cacheKey);
+      // The report job marks its requests with a header rather than a parameter,
+      // because an older version of this server would forward an unknown
+      // parameter to the provider, which refuses it. Its fixture list is always
+      // read anew: yesterday's is kept for 24 hours, so one read just after
+      // midnight still shows the late matches in play.
+      const reportJob = isInternal && req.headers['x-report-job'] === '1';
+      const entry = reportJob && endpoint === 'fixtures' ? null : cacheGet(cacheKey);
       if (entry) {
         const isFresh = Date.now() < entry.freshUntil;
         // Background-revalidate a stale entry ONLY if we still have quota headroom.
@@ -1514,7 +1547,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       try {
-        const data = await revalidate(cacheKey, endpoint, params, ttl);
+        const data = await revalidate(cacheKey, endpoint, params, ttl, reportJob ? { tier: 'report' } : undefined);
         return json(req, res, data, {
           'X-Cache': 'MISS',
           'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -1837,7 +1870,7 @@ async function computeWorldCupTopStats() {
 // long enough for live matches that the entry survives between poll runs (so the
 // poller keeps treating it as "viewed" and refreshing it); finished matches are
 // cached ~30 days since their data is immutable.
-async function fetchMatchAggregate(fixtureId) {
+async function fetchMatchAggregate(fixtureId, tier = 'low') {
   const cacheKey = `agg_match_${fixtureId}`;
   // Is this fixture currently LIVE? (checked against the already-cached live list —
   // free). Live matches are what visitors came for: their first-view build (5 calls,
@@ -1852,7 +1885,7 @@ async function fetchMatchAggregate(fixtureId) {
       || (cacheGet('agg_homepage:' + tz)?.data || lastGood.get('agg_homepage:' + tz)?.data)?.live;
     isLiveNow = !!(liveResp?.response || []).some(f => String(f?.fixture?.id) === String(fixtureId));
   } catch { /* default non-essential */ }
-  const opts = isLiveNow ? { essential: true } : { tier: 'low' };
+  const opts = isLiveNow ? { essential: true } : { tier };
 
   const [fixture, events, stats, lineups, players] = await Promise.allSettled([
     fetchUpstream('fixtures', { id: String(fixtureId) }, opts),
