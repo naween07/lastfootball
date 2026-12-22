@@ -1214,7 +1214,9 @@ const server = http.createServer(async (req, res) => {
       // Cache miss + low quota → serve last-good (or empty) instead of bursting.
       if (!userFetchAllowed()) {
         const lg = lastGood.get(cacheKey);
-        return json(req, res, lg ? lg.data : EMPTY, { 'X-Cache': lg ? 'LASTGOOD' : 'EMPTY' });
+        const known = lg ? null : fixtureFromLists(fixtureId);
+        return json(req, res, lg ? lg.data : known ? { ...EMPTY, fixture: known } : EMPTY,
+          { 'X-Cache': lg ? 'LASTGOOD' : known ? 'LISTS' : 'EMPTY' });
       }
 
       // Cache miss + quota OK → build the aggregate once, cache it, and serve. The
@@ -1873,6 +1875,23 @@ async function computeWorldCupTopStats() {
 // long enough for live matches that the entry survives between poll runs (so the
 // poller keeps treating it as "viewed" and refreshing it); finished matches are
 // cached ~30 days since their data is immutable.
+/** A fixture as the live, day or homepage lists already hold it. Costs nothing. */
+function fixtureFromLists(fixtureId) {
+  let found = null;
+  for (const [store, dated] of [[cache, 'fetchedAt'], [lastGood, 'savedAt']]) {
+    for (const [key, entry] of store) {
+      const lists = key.startsWith('fixtures?') ? [entry.data]
+        : key.startsWith('agg_homepage:') ? [entry.data?.live, entry.data?.today] : [];
+      for (const list of lists) {
+        if (!Array.isArray(list?.response)) continue;
+        const f = list.response.find((x) => String(x?.fixture?.id) === String(fixtureId));
+        if (f && (!found || entry[dated] > found.at)) found = { f, at: entry[dated] };
+      }
+    }
+  }
+  return found && { get: 'fixtures', parameters: { id: String(fixtureId) }, response: [found.f] };
+}
+
 async function fetchMatchAggregate(fixtureId, tier = 'low') {
   const cacheKey = `agg_match_${fixtureId}`;
   // Is this fixture currently LIVE? (checked against the already-cached live list —
@@ -1904,6 +1923,16 @@ async function fetchMatchAggregate(fixtureId, tier = 'low') {
     lineups: lineups.status === 'fulfilled' ? lineups.value : [],
     players: players.status === 'fulfilled' ? players.value : [],
   };
+  // The low lane may refuse the extras, but never the match itself: without the
+  // fixture the page says "Match not found", to readers as well as crawlers. A
+  // finished copy from the lists is final. Otherwise it is one call in the
+  // normal lane, and whatever copy the lists hold if that is refused too.
+  if (fixture.status !== 'fulfilled') {
+    const known = fixtureFromLists(fixtureId);
+    const done = ['FT', 'AET', 'PEN'].includes(known?.response[0].fixture?.status?.short);
+    result.fixture = done ? known
+      : await fetchUpstream('fixtures', { id: String(fixtureId) }).catch(() => known || []);
+  }
   const statusShort = result.fixture?.response?.[0]?.fixture?.status?.short;
   const isLive = isLiveStatus(statusShort);
   // LF Momentum: seed the series on first view of a live match (poller extends it).
@@ -1934,10 +1963,14 @@ async function fetchMatchAggregate(fixtureId, tier = 'low') {
   //
   // So: never asked -> store nothing and let the next view try again. Asked and
   // told there is no such fixture -> that is a real answer, but a short-lived one.
-  if (fixture.status !== 'fulfilled') return result;
+  if (!result.fixture?.response) return result;
   const NOT_FOUND_TTL = { fresh: 3600, stale: 3600 };
-  const haveFixture = !!result.fixture?.response?.length;
-  cacheSet(cacheKey, result, haveFixture ? (isLive ? LIVE_TTL : FINISHED_TTL) : NOT_FOUND_TTL);
+  // A month only for a finished match held whole. One not yet played, or missing
+  // a part the lane refused, is asked for again.
+  const PARTIAL_TTL = { fresh: 300, stale: 300 };
+  const haveFixture = !!result.fixture.response.length;
+  cacheSet(cacheKey, result, !haveFixture ? NOT_FOUND_TTL
+    : isLive ? LIVE_TTL : needsFetch(result) ? PARTIAL_TTL : FINISHED_TTL);
   return result;
 }
 
