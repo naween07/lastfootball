@@ -123,7 +123,7 @@ export default function NewsArticle() {
         <div className="flex items-center gap-2 mb-3">
           <span className="text-[9px] uppercase tracking-widest font-bold text-[#00ff87] bg-[#00ff87]/10 px-2 py-0.5 rounded">{article.category}</span>
           {article.league && <span className="text-[9px] uppercase tracking-widest font-bold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded">{article.league}</span>}
-          <span className="text-[9px] text-[#444]">{article.type === 'NewsArticle' ? '📰 News' : '📝 Blog'}</span>
+          <span className="text-[9px] text-[#444]">{article.type === 'NewsArticle' ? 'News' : 'Blog'}</span>
         </div>
 
         {/* Title */}

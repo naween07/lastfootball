@@ -107,7 +107,7 @@ export default function SearchPage() {
                 onClick={() => { setSelectedTeam(null); setResults(prev => ({ ...prev, matches: [], selectedTeamId: null })); }}
                 className="text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
-                ✕ Clear
+                Clear
               </button>
             </div>
           </div>
@@ -117,7 +117,7 @@ export default function SearchPage() {
       <main className="container py-4 pb-20 md:pb-4">
         {query.length < 3 ? (
           <div className="text-center py-20 text-muted-foreground">
-            <p className="text-3xl mb-3">🔍</p>
+            <SearchIcon className="w-8 h-8 mx-auto mb-3 opacity-40" />
             <p className="text-sm">Type at least 3 characters to search</p>
             <p className="text-xs text-muted-foreground/50 mt-1">Try "Madrid", "Chelsea", "Liverpool", "Bayern"...</p>
           </div>

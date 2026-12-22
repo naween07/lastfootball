@@ -115,7 +115,7 @@ export default function Onboarding() {
     <div className="min-h-screen bg-background flex flex-col">
       <div className="flex items-center justify-center pt-10 pb-2">
         <span className="text-2xl font-extrabold tracking-tight">
-          ⚽ Last<span className="text-primary">Football</span>
+          Last<span className="text-primary">Football</span>
         </span>
       </div>
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Share2, X, Check } from 'lucide-react';
+import { Share2, X, Check, MessageCircle, Facebook, Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Match } from '@/types/football';
 
@@ -49,13 +49,13 @@ export default function ShareButton({ match }: ShareButtonProps) {
   const shareLinks = [
     {
       name: 'WhatsApp',
-      icon: '💬',
+      icon: <MessageCircle className="w-5 h-5" />,
       url: `https://wa.me/?text=${encodeURIComponent(full)}`,
       color: 'bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366]',
     },
     {
       name: 'Facebook',
-      icon: '📘',
+      icon: <Facebook className="w-5 h-5" />,
       url: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}&quote=${encodeURIComponent(text)}`,
       color: 'bg-[#1877F2]/10 hover:bg-[#1877F2]/20 text-[#1877F2]',
     },
@@ -67,7 +67,7 @@ export default function ShareButton({ match }: ShareButtonProps) {
     },
     {
       name: 'Telegram',
-      icon: '✈️',
+      icon: <Send className="w-5 h-5" />,
       url: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
       color: 'bg-[#0088cc]/10 hover:bg-[#0088cc]/20 text-[#0088cc]',
     },
@@ -114,7 +114,7 @@ export default function ShareButton({ match }: ShareButtonProps) {
                   className={cn('flex flex-col items-center gap-1.5 py-3 rounded-xl transition-colors', link.color)}
                   onClick={() => setOpen(false)}
                 >
-                  <span className="text-xl">{link.icon}</span>
+                  <span className="text-xl flex items-center justify-center">{link.icon}</span>
                   <span className="text-[10px] font-medium">{link.name}</span>
                 </a>
               ))}

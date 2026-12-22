@@ -1,5 +1,8 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Search, Star, BarChart3, Flame, Menu, X as XIcon, ChevronRight } from 'lucide-react';
+import {
+  Search, Star, BarChart3, Flame, Menu, X as XIcon, ChevronRight,
+  Home, Zap, CalendarDays, Newspaper, Swords, FileText,
+} from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useFavorites } from '@/hooks/useFavorites';
@@ -96,16 +99,15 @@ export default function Header() {
       {menuOpen && (
         <div className="md:hidden fixed inset-0 top-14 z-40 bg-background/98 backdrop-blur-md overflow-y-auto overscroll-contain">
           <nav className="container py-2 space-y-0.5">
-            <MobileNavItem to="/" label="Home" icon="🏠" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/live" label="Live Scores" icon="⚡" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/fixtures" label="Fixtures" icon="📅" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/news" label="News & Reports" icon="📰" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/favorites" label="My Favourites" icon={favLogo || "⭐"} pathname={pathname} onClick={() => setMenuOpen(false)} isLogo={!!favLogo} />
-            <MobileNavItem to="/stats" label="Standings & Stats" icon="📊" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/search" label="Search Teams" icon="🔍" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/compare" label="Player Comparison" icon="⚔️" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/news" label="News" icon="📰" pathname={pathname} onClick={() => setMenuOpen(false)} />
-            <MobileNavItem to="/reports" label="Match Reports" icon="📊" pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/" label="Home" icon={<Home className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/live" label="Live Scores" icon={<Zap className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/fixtures" label="Fixtures" icon={<CalendarDays className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/news" label="News & Reports" icon={<Newspaper className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/favorites" label="My Favourites" icon={favLogo || <Star className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} isLogo={!!favLogo} />
+            <MobileNavItem to="/stats" label="Standings & Stats" icon={<BarChart3 className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/search" label="Search Teams" icon={<Search className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/compare" label="Player Comparison" icon={<Swords className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
+            <MobileNavItem to="/reports" label="Match Reports" icon={<FileText className="w-4 h-4" />} pathname={pathname} onClick={() => setMenuOpen(false)} />
 
             <div className="pt-2 border-t border-border/30 mt-2 flex items-center gap-3 px-3">
               <ThemeToggle />
@@ -120,7 +122,7 @@ export default function Header() {
 
 // ─── Mobile Nav Item ────────────────────────────────────────────────────────
 function MobileNavItem({ to, label, icon, pathname, onClick, highlight, isLogo }: {
-  to: string; label: string; icon: string; pathname: string; onClick: () => void; highlight?: boolean; isLogo?: boolean;
+  to: string; label: string; icon: React.ReactNode; pathname: string; onClick: () => void; highlight?: boolean; isLogo?: boolean;
 }) {
   const isActive = to === '/' ? pathname === '/' : pathname.startsWith(to);
   return (
@@ -133,9 +135,9 @@ function MobileNavItem({ to, label, icon, pathname, onClick, highlight, isLogo }
       )}
     >
       {isLogo ? (
-        <img src={icon} alt="My Club" className="w-5 h-5 rounded-full object-contain ring-2 ring-primary/30" />
+        <img src={icon as string} alt="My Club" className="w-5 h-5 rounded-full object-contain ring-2 ring-primary/30" />
       ) : (
-        <span className="text-base w-6 text-center">{icon}</span>
+        <span className="w-6 flex items-center justify-center">{icon}</span>
       )}
       <span className={cn(
         'text-[13px] font-semibold flex-1',

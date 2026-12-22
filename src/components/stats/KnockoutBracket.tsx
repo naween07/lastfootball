@@ -313,7 +313,7 @@ function HorizontalBracket({ rounds, thirdPlace }: { rounds: RoundData[]; thirdP
       {thirdPlace && (
         <div className="mt-4 px-2">
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-500/80">🥉 3rd Place Play-off</span>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-500/80">3rd Place Play-off</span>
             <div className="flex-1 h-px bg-border/40" />
           </div>
           <div style={{ maxWidth: CARD_W }}>

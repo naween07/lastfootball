@@ -136,7 +136,7 @@ export default function News() {
               {articles.filter(a => a.isFeatured).length > 0 && (
                 <div>
                   <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-3 px-1 flex items-center gap-1.5">
-                    <span className="text-sm">🔥</span> Featured Matches
+                    <Flame className="w-3.5 h-3.5" /> Featured Matches
                   </h3>
                   <div className="space-y-3">
                     {articles.filter(a => a.isFeatured).slice(0, 4).map(article => (

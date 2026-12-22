@@ -282,7 +282,7 @@ export default function WorldCup() {
             </div>
             <div className="flex flex-wrap justify-center gap-3 mt-4">
               <Link to="/worldcup/fixtures" className="px-5 py-2.5 rounded-lg bg-[#00ff87] text-black text-xs font-bold uppercase tracking-widest hover:opacity-90 transition-opacity">
-                📅 Schedule & Bracket
+                Schedule &amp; Bracket
               </Link>
             </div>
           </div>
