@@ -1767,6 +1767,9 @@ server.listen(PORT, '127.0.0.1', async () => {
   // a deploy replaces `dist` and takes every prerendered file with it.
   setTimeout(writeHubFiles, 110 * 1000);
   setInterval(writeHubFiles, 30 * 60 * 1000);
+  // Match pages last: same list, same reason they have to be rebuilt.
+  setTimeout(writeMatchFiles, 140 * 1000);
+  setInterval(writeMatchFiles, 30 * 60 * 1000);
   // No World Cup warming. The 2026 tournament finished on 19 July -- all 104
   // fixtures FT/AET/PEN -- so its standings, scorers and assists cannot change
   // again, and three separate jobs were re-fetching them every few minutes:
@@ -3076,7 +3079,7 @@ async function fetchArticleForReader(slug) {
 // body and jsonLd with them would be ~5.9 MB a pass for data none of them
 // reads. ARTICLE_FIELDS is for one article at a time.
 const LIST_FIELDS = `
-  slug title publishedAt updatedAt category leagueName
+  slug title publishedAt updatedAt category leagueName fixtureId
   entities { kind externalId name role position }
 `;
 
@@ -3126,6 +3129,7 @@ async function fetchAllPublishedFromBackend({ pageSize = 100, maxPages = 40 } = 
         updated_at: toIsoDate(a.updatedAt),
         category: CATEGORY_TO_POSTS[a.category] || 'Football',
         league: a.leagueName ?? null,
+        fixture_id: a.fixtureId ?? null,
         entities: a.entities ?? [],
       });
     }
@@ -3762,6 +3766,161 @@ async function writeHubFiles() {
     });
   } catch (e) {
     console.error('[PRERENDER] writeHubFiles error:', e.message);
+  }
+}
+
+/**
+ * A finished match as a file, so nginx answers /match/:id without the upstream API.
+ *
+ * The live route renders from `fetchMatchAggregate`, which tags a non-live match
+ * `tier: 'low'` -- the lane whose own comment says it exists so that "crawler
+ * breadth on old pages" throttles first. A crawl of many match pages exhausts it,
+ * and every page after that renders "Match not found". Stopping that empty result
+ * being CACHED (10 December) never stopped it being PRODUCED, which is why 1,780
+ * match URLs were soft 404s on 22 December and Google's validation failed.
+ *
+ * The report for the match already carries what a crawler needs -- both clubs, the
+ * competition, the date, the result in its own title -- and it is already in memory
+ * on every list pass, so this file costs no upstream call at all. Readers still get
+ * lineups, stats and momentum when the page hydrates over it.
+ *
+ * `position` is the report generator's own convention: 0 home, 1 away. Without it
+ * this would be guessing which club was at home, and a SportsEvent naming the wrong
+ * home side is worse than one naming neither.
+ */
+function buildMatchHtml(fixtureId, row) {
+  const id = Number(fixtureId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  if (!row || !row.slug || !row.title) return null;
+
+  const teams = (Array.isArray(row.entities) ? row.entities : [])
+    .filter((e) => e && e.kind === 'TEAM' && typeof e.name === 'string' && e.name.trim())
+    .sort((a, b) => (a.position ?? 9) - (b.position ?? 9));
+  // One club is not a fixture. Nothing is written rather than half a match.
+  if (teams.length < 2) return null;
+  const home = teams[0].name.trim();
+  const away = teams[1].name.trim();
+
+  const shell = getSpaShell();
+  if (!shell) return null;
+
+  const BASE = 'https://lastfootball.com';
+  const url = `${BASE}/match/${id}`;
+  const fixture = `${home} vs ${away}`;
+  const league = row.league || null;
+  const reportHref = `/news/${encodeURIComponent(row.slug)}`;
+
+  // A generated report carries the MATCH date as publishedAt, which is the date
+  // this page should claim -- see the ordering note on fetchAllPublishedFromBackend.
+  let when = null;
+  const d = new Date(row.published_at);
+  if (!Number.isNaN(d.getTime())) {
+    when = {
+      iso: d.toISOString().slice(0, 10),
+      human: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+    };
+  }
+
+  const pageTitle = `${fixture}${league ? ` - ${league}` : ''} | Last Football`;
+  const desc = `Result, match report and stats for ${fixture}`
+    + `${league ? ` in the ${league}` : ''}${when ? ` on ${when.human}` : ''}.`;
+
+  const contentBlock = `
+    <section class="prerendered-match">
+      <h1>${escapeHtml(fixture)}</h1>
+      <p>${escapeHtml(desc)}</p>
+      <ul class="match-facts">
+        ${league ? `<li>${escapeHtml(league)}</li>` : ''}
+        ${when ? `<li><time datetime="${when.iso}">${escapeHtml(when.human)}</time></li>` : ''}
+        <li><a href="${reportHref}">${escapeHtml(row.title)}</a></li>
+      </ul>
+    </section>`;
+
+  // SportsEvent, because the subject of a match page is the fixture and not
+  // either club -- naming one of them the subject asserts something untrue about
+  // the other. No `eventStatus`: schema.org has no value meaning "played", and
+  // EventScheduled would be a lie about a match that has finished.
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'SportsEvent',
+    '@id': url,
+    url,
+    name: fixture,
+    description: desc,
+    ...(when ? { startDate: when.iso } : {}),
+    homeTeam: { '@type': 'SportsTeam', name: home },
+    awayTeam: { '@type': 'SportsTeam', name: away },
+    ...(league ? { superEvent: { '@type': 'SportsOrganization', name: league } } : {}),
+    isPartOf: { '@type': 'WebSite', '@id': `${BASE}/#website`, name: 'Last Football', url: BASE },
+  };
+
+  let html = shell;
+  html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(pageTitle)}</title>`);
+  html = html.replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${escapeHtml(desc)}" />`);
+  if (/<link rel="canonical"/.test(html)) {
+    html = html.replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${url}" />`);
+  } else {
+    html = html.replace('</head>', `  <link rel="canonical" href="${url}" />\n</head>`);
+  }
+  html = html
+    .replace(/<meta property="og:type"[^>]*>/, `<meta property="og:type" content="website" />`)
+    .replace(/<meta property="og:url"[^>]*>/, `<meta property="og:url" content="${url}" />`)
+    .replace(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${escapeHtml(pageTitle)}" />`)
+    .replace(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${escapeHtml(desc)}" />`)
+    .replace(/<meta name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${escapeHtml(pageTitle)}" />`)
+    .replace(/<meta name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${escapeHtml(desc)}" />`);
+  html = html.replace('</head>', `  <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>\n</head>`);
+  html = html.replace(/<div id="root">[\s\S]*?<\/div>/, `<div id="root">${contentBlock}</div>`);
+  html = stripShellNoscript(html);
+
+  return html;
+}
+
+/**
+ * Write a file for every match that has a published report.
+ *
+ * Only those: a match with no report has nothing truthful to put on the page,
+ * and a file saying so would be the same soft 404 written to disk. Those URLs
+ * need a real 404 instead, which is a separate change.
+ */
+async function writeMatchFiles() {
+  try {
+    const here = path.dirname(new URL(import.meta.url).pathname);
+    const distRoots = [path.resolve(here, '..', 'dist'), '/var/www/lastfootball/dist'];
+    let distRoot = null;
+    for (const d of distRoots) { if (fs.existsSync(d)) { distRoot = d; break; } }
+    if (!distRoot) { console.error('[PRERENDER] no dist dir found for matches'); return; }
+
+    const posts = await fetchPublishedList();
+    if (!Array.isArray(posts)) {
+      console.error('[PRERENDER] match pass: no posts returned');
+      return;
+    }
+
+    // `posts` is newest first, so where a fixture was written up twice the later
+    // article wins and the earlier one is skipped rather than overwriting it.
+    const seen = new Set();
+    let written = 0;
+    let skipped = 0;
+    for (const post of posts) {
+      const id = Number(post.fixture_id);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+
+      const html = buildMatchHtml(id, post);
+      if (!html) { skipped++; continue; }
+      const dir = path.join(distRoot, 'match', String(id));
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
+        written++;
+      } catch { skipped++; }
+    }
+    console.log(`[PRERENDER] Wrote ${written} match page(s) to ${distRoot}` +
+      (skipped ? `, skipped ${skipped}` : ''));
+  } catch (e) {
+    console.error('[PRERENDER] writeMatchFiles error:', e.message);
   }
 }
 
