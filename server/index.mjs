@@ -3984,9 +3984,11 @@ async function buildSitemapXml() {
   const urls = staticPages.map(p =>
     `  <url><loc>${BASE}${p.loc}</loc><changefreq>${p.freq}</changefreq><priority>${p.pri}</priority></url>`
   );
+  let complete = false;
   try {
     const posts = await fetchPublishedList();
-    if (Array.isArray(posts)) {
+    complete = posts.length > 0;
+    if (complete) {
       // Club and player pages, collected from the articles that mention them
       // in the same pass. A hub that no article links to is left out: it has
       // nothing on it, and asking a crawler to fetch an empty page spends
@@ -4027,8 +4029,14 @@ async function buildSitemapXml() {
     }
   } catch (e) { console.error('[SITEMAP] posts fetch error:', e.message); }
 
+  // An empty list means the backend did not answer, usually because a deploy is
+  // restarting it. Keep the last whole sitemap: on 22 December 2026 one restart
+  // replaced every article and team address with the nine static ones above.
+  const last = lastGood.get('sitemap:xml');
+  if (!complete && last) return last.data;
+
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>`;
-  cacheSet('sitemap:xml', xml, { fresh: 600, stale: 1800 });
+  if (complete) cacheSet('sitemap:xml', xml, { fresh: 600, stale: 1800 });
   return xml;
 }
 
