@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { fetchHeadToHead, fetchTeamStatistics } from '@/services/footballApi';
+import { fetchHeadToHead, fetchTeamStatistics, getCurrentSeason } from '@/services/footballApi';
 import { generateMatchInsights, MatchInsight } from '@/services/insightGenerator';
 import { Match } from '@/types/football';
 import { Sparkles, Loader2 } from 'lucide-react';
@@ -15,11 +15,12 @@ export default function MatchInsights({ match }: MatchInsightsProps) {
 
   useEffect(() => {
     const load = async () => {
+      const season = match.league.season ?? getCurrentSeason(match.league.id);
       try {
         const [h2h, homeStats, awayStats] = await Promise.allSettled([
           fetchHeadToHead(match.homeTeam.id, match.awayTeam.id),
-          fetchTeamStatistics(match.homeTeam.id, match.league.id, 2025),
-          fetchTeamStatistics(match.awayTeam.id, match.league.id, 2025),
+          fetchTeamStatistics(match.homeTeam.id, match.league.id, season),
+          fetchTeamStatistics(match.awayTeam.id, match.league.id, season),
         ]);
 
         const h2hData = h2h.status === 'fulfilled' ? h2h.value : undefined;

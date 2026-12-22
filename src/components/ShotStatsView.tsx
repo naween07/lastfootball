@@ -112,16 +112,6 @@ export default function ShotStatsView({
         />
       </div>
 
-      {/* SVG pitch with shot zones */}
-      <ShotZonePitch
-        homeOnTarget={homeTotal.onTarget}
-        homeOffTarget={homeTotal.shots - homeTotal.onTarget}
-        homeGoals={homeTotal.goals}
-        awayOnTarget={awayTotal.onTarget}
-        awayOffTarget={awayTotal.shots - awayTotal.onTarget}
-        awayGoals={awayTotal.goals}
-      />
-
       {/* Top shooters by team */}
       <div className="grid grid-cols-2 gap-3 px-2">
         <div>
@@ -211,117 +201,6 @@ function ComparisonBar({
           />
         </div>
       </div>
-    </div>
-  );
-}
-
-function ShotZonePitch({
-  homeOnTarget, homeOffTarget, homeGoals,
-  awayOnTarget, awayOffTarget, awayGoals,
-}: {
-  homeOnTarget: number; homeOffTarget: number; homeGoals: number;
-  awayOnTarget: number; awayOffTarget: number; awayGoals: number;
-}) {
-  return (
-    <div className="relative w-full mx-auto" style={{ maxWidth: '380px' }}>
-      <svg viewBox="0 0 340 220" className="w-full" role="img" aria-label="Shot zones visualization">
-        {/* Pitch background */}
-        <rect x="0" y="0" width="340" height="220" rx="8" fill="#1a5c1e" />
-        <rect x="0" y="0" width="340" height="220" rx="8" fill="url(#grassPattern)" opacity="0.06" />
-
-        {/* Pitch markings */}
-        <rect x="10" y="10" width="320" height="200" rx="2" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
-        <line x1="170" y1="10" x2="170" y2="210" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
-        <circle cx="170" cy="110" r="30" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
-        <circle cx="170" cy="110" r="2" fill="rgba(255,255,255,0.3)" />
-
-        {/* Home penalty area (left) */}
-        <rect x="10" y="55" width="55" height="110" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
-        <rect x="10" y="80" width="25" height="60" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
-
-        {/* Away penalty area (right) */}
-        <rect x="275" y="55" width="55" height="110" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
-        <rect x="305" y="80" width="25" height="60" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
-
-        {/* Home shot indicators — shooting left to right */}
-        {/* Goals */}
-        {Array.from({ length: Math.min(homeGoals, 6) }).map((_, i) => (
-          <circle
-            key={`hg${i}`}
-            cx={240 + Math.random() * 40}
-            cy={85 + (i * 20) + Math.random() * 10}
-            r={6}
-            fill="#4ade80"
-            opacity={0.9}
-            stroke="#fff"
-            strokeWidth={1}
-          />
-        ))}
-        {/* On target (not goals) */}
-        {Array.from({ length: Math.min(homeOnTarget - homeGoals, 8) }).map((_, i) => (
-          <circle
-            key={`ho${i}`}
-            cx={220 + Math.random() * 60}
-            cy={60 + (i * 16) + Math.random() * 10}
-            r={5}
-            fill="#3b82f6"
-            opacity={0.7}
-          />
-        ))}
-        {/* Off target */}
-        {Array.from({ length: Math.min(homeOffTarget, 8) }).map((_, i) => (
-          <circle
-            key={`hx${i}`}
-            cx={180 + Math.random() * 80}
-            cy={40 + (i * 18) + Math.random() * 15}
-            r={4}
-            fill="#ef4444"
-            opacity={0.5}
-          />
-        ))}
-
-        {/* Away shot indicators — shooting right to left */}
-        {Array.from({ length: Math.min(awayGoals, 6) }).map((_, i) => (
-          <circle
-            key={`ag${i}`}
-            cx={60 + Math.random() * 40}
-            cy={85 + (i * 20) + Math.random() * 10}
-            r={6}
-            fill="#4ade80"
-            opacity={0.9}
-            stroke="#fff"
-            strokeWidth={1}
-          />
-        ))}
-        {Array.from({ length: Math.min(awayOnTarget - awayGoals, 8) }).map((_, i) => (
-          <circle
-            key={`ao${i}`}
-            cx={40 + Math.random() * 60}
-            cy={60 + (i * 16) + Math.random() * 10}
-            r={5}
-            fill="#3b82f6"
-            opacity={0.7}
-          />
-        ))}
-        {Array.from({ length: Math.min(awayOffTarget, 8) }).map((_, i) => (
-          <circle
-            key={`ax${i}`}
-            cx={60 + Math.random() * 80}
-            cy={40 + (i * 18) + Math.random() * 15}
-            r={4}
-            fill="#ef4444"
-            opacity={0.5}
-          />
-        ))}
-
-        {/* Legend */}
-        <circle cx="30" cy="208" r="4" fill="#4ade80" stroke="#fff" strokeWidth={0.5} />
-        <text x="38" y="211" fill="rgba(255,255,255,0.7)" fontSize="8" fontFamily="system-ui">Goal</text>
-        <circle cx="80" cy="208" r="4" fill="#3b82f6" />
-        <text x="88" y="211" fill="rgba(255,255,255,0.7)" fontSize="8" fontFamily="system-ui">On target</text>
-        <circle cx="150" cy="208" r="3.5" fill="#ef4444" opacity="0.7" />
-        <text x="158" y="211" fill="rgba(255,255,255,0.7)" fontSize="8" fontFamily="system-ui">Off target</text>
-      </svg>
     </div>
   );
 }

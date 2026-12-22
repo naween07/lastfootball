@@ -5,7 +5,7 @@ import SEOHead from '@/components/SEOHead';
 import OptimizedImage from '@/components/OptimizedImage';
 import EntityNews from '@/components/EntityNews';
 import {
-  fetchTeamInfo, fetchTeamStatistics, fetchSquad, fetchTeamFixtures,
+  fetchTeamInfo, fetchTeamStatistics, fetchSquad, fetchTeamFixtures, getCurrentSeason,
   TeamInfo, TeamStatSummary, SquadPlayer, Match,
 } from '@/services/footballApi';
 import { ArrowLeft, MapPin, Calendar, Users, Trophy, Loader2, Shield, Swords, ChevronRight } from 'lucide-react';
@@ -63,7 +63,8 @@ export default function TeamProfile() {
       const leaguesToTry = [...sortedLeagues, ...fallback.filter(id => !sortedLeagues.includes(id))];
 
       for (const leagueId of leaguesToTry) {
-        const s = await fetchTeamStatistics(parseInt(teamId), leagueId, 2025);
+        const season = matches.find(m => m.league.id === leagueId)?.league.season ?? getCurrentSeason(leagueId);
+        const s = await fetchTeamStatistics(parseInt(teamId), leagueId, season);
         if (s && s.fixtures.played > 0) {
           setStats(s);
           return;

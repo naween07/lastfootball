@@ -77,6 +77,7 @@ export interface League {
   name: string;
   country: string;
   logo?: string;
+  season?: number;
 }
 
 export interface LeagueMatches {

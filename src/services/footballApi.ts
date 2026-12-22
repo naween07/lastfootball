@@ -105,6 +105,7 @@ function mapFixtureToMatch(fixture: any): Match {
       name: l.name,
       country: l.country,
       logo: l.logo,
+      season: l.season,
     },
   };
 }
@@ -916,7 +917,7 @@ export async function searchPlayers(query: string): Promise<{ id: number; name: 
 
     for (const leagueId of topLeagueIds) {
       try {
-        const data = await callApi("players", { search: query, league: String(leagueId), season: "2025" });
+        const data = await callApi("players", { search: query, league: String(leagueId), season: String(getCurrentSeason(leagueId)) });
         if (data?.length) {
           return data.slice(0, 10).map((p: any) => ({
             id: p.player?.id || 0,
