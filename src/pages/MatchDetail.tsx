@@ -7,7 +7,6 @@ import MatchStatsView from '@/components/MatchStatsView';
 import LineupView from '@/components/LineupView';
 import ShotStatsView from '@/components/ShotStatsView';
 import ShareButton from '@/components/ShareButton';
-import MatchReactions from '@/components/MatchReactions';
 import HeadToHead from '@/components/HeadToHead';
 import MatchInsights from '@/components/MatchInsights';
 import OptimizedImage from '@/components/OptimizedImage';
@@ -331,9 +330,6 @@ function MatchHero({ match }: { match: Match }) {
             )}
           </div>
         </div>
-
-        {/* Reactions */}
-        <MatchReactions matchId={match.id} />
       </div>
     </section>
   );
