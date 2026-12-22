@@ -919,13 +919,19 @@ export async function searchPlayers(query: string): Promise<{ id: number; name: 
       try {
         const data = await callApi("players", { search: query, league: String(leagueId), season: String(getCurrentSeason(leagueId)) });
         if (data?.length) {
-          return data.slice(0, 10).map((p: any) => ({
-            id: p.player?.id || 0,
-            name: p.player?.name || '',
-            photo: p.player?.photo || '',
-            team: p.statistics?.[0]?.team?.name || '',
-            teamLogo: p.statistics?.[0]?.team?.logo || '',
-          })).filter((p: any) => p.id);
+          // These rows cover only the league searched, so someone who has left it
+          // still carries his old club. The profile knows where he is now.
+          const found = data.slice(0, 10).filter((p: any) => p.player?.id);
+          return Promise.all(found.map(async (p: any) => {
+            const team = (await fetchPlayerProfile(p.player.id))?.team || p.statistics?.[0]?.team;
+            return {
+              id: p.player.id,
+              name: p.player.name || '',
+              photo: p.player.photo || '',
+              team: team?.name || '',
+              teamLogo: team?.logo || '',
+            };
+          }));
         }
       } catch {}
     }
@@ -977,13 +983,23 @@ export async function fetchPlayerProfile(playerId: number, season: number = getC
     // the club he is at now -- and those are the numbers a reader checks us
     // against.
     //
-    // So the club and the shirt come from `s`, the entry he played most for,
-    // while the counting totals come from every entry in that same
+    // So the shirt comes from `s`, the entry he played most for, while the
+    // counting totals come from every entry in that same
     // competition. Rating, position and pass accuracy are an average, a label
     // and a percentage: not summable, so they stay as `s` reports them.
     const sameLeague = pool.filter((e: any) => e?.league?.id === s?.league?.id);
     const sum = (pick: (e: any) => number | undefined | null): number =>
       sameLeague.reduce((n: number, e: any) => n + (pick(e) ?? 0), 0);
+
+    // Most appearances names the old club for weeks after a transfer. When the
+    // season holds more than one club, the squad lists say which he is at now.
+    const clubs = domestic.map((e: any) => e.team).filter((t: any) => t?.id && t.name !== p.player?.nationality);
+    let team = s.team;
+    if (new Set(clubs.map((t: any) => t.id)).size > 1) {
+      const squads: any[] = await callApi("players/squads", { player: String(playerId) }).catch(() => []);
+      const now = clubs.filter((t: any) => squads.some((q: any) => q.team?.id === t.id));
+      if (now.length && !now.some((t: any) => t.id === team?.id)) team = now[0];
+    }
     return {
       id: p.player?.id || playerId,
       name: p.player?.name || '',
@@ -994,7 +1010,7 @@ export async function fetchPlayerProfile(playerId: number, season: number = getC
       nationality: p.player?.nationality || '',
       height: p.player?.height || '',
       weight: p.player?.weight || '',
-      team: { id: s.team?.id || 0, name: s.team?.name || '', logo: s.team?.logo || '' },
+      team: { id: team?.id || 0, name: team?.name || '', logo: team?.logo || '' },
       position: s.games?.position || '',
       stats: {
         appearances: sum((e) => e.games?.appearences),
