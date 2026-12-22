@@ -3805,7 +3805,12 @@ function buildMatchHtml(fixtureId, row) {
   if (!shell) return null;
 
   const BASE = 'https://lastfootball.com';
-  const url = `${BASE}/match/${id}`;
+  // Trailing slash deliberately. `/match/:id` has no Node route, so nginx falls
+  // through to `try_files $uri/`, finds this directory and 301s to the slashed
+  // form -- unlike the hubs, which a route serves at the bare path. The canonical
+  // has to name the URL that answers 200, or every one of these pages would
+  // declare a canonical that redirects away from itself.
+  const url = `${BASE}/match/${id}/`;
   const fixture = `${home} vs ${away}`;
   const league = row.league || null;
   const reportHref = `/news/${encodeURIComponent(row.slug)}`;
