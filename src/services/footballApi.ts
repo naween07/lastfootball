@@ -85,6 +85,8 @@ function mapFixtureToMatch(fixture: any): Match {
   const g = fixture.goals;
   const l = fixture.league;
   const statusShort = f.status?.short || "NS";
+  // A match known only from its report has a day and no kick-off time.
+  const dayOnly = f.date?.length === 10;
 
   return {
     id: f.id,
@@ -98,8 +100,8 @@ function mapFixtureToMatch(fixture: any): Match {
     awayWinner: t.away?.winner ?? null,
     status: mapStatus(statusShort),
     minute: mapMinute(statusShort, f.status?.elapsed, f.status?.extra),
-    date: f.date ? new Date(f.date).toLocaleDateString("en-CA") : "", // YYYY-MM-DD in local TZ
-    time: f.date ? new Date(f.date).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "",
+    date: dayOnly ? f.date : f.date ? new Date(f.date).toLocaleDateString("en-CA") : "", // YYYY-MM-DD in local TZ
+    time: f.date && !dayOnly ? new Date(f.date).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "",
     league: {
       id: l.id,
       name: l.name,

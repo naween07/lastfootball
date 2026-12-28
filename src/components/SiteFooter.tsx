@@ -55,6 +55,9 @@ export default function SiteFooter() {
           <Link to="/terms" className="text-muted-foreground transition-colors hover:text-foreground">
             Terms
           </Link>
+          <Link to="/contact" className="text-muted-foreground transition-colors hover:text-foreground">
+            Contact
+          </Link>
         </nav>
 
         <div className="sm:text-right">

@@ -64,11 +64,12 @@ export function buildMatchJsonLd(match: {
   status: string;
   events?: { type: string; playerName: string; minute: number; team: string }[];
 }) {
-  const startDate = `${match.date}T${match.time || '00:00'}:00`;
+  // A match known only by its day states the day, not a midnight kick-off.
+  const startDate = match.time ? `${match.date}T${match.time}:00` : match.date;
   // endDate: kickoff + 2 hours (standard match duration incl. half-time)
   const endDateObj = new Date(`${match.date}T${match.time || '00:00'}:00Z`);
   endDateObj.setHours(endDateObj.getHours() + 2);
-  const endDate = endDateObj.toISOString().replace('.000Z', '');
+  const endDate = match.time ? endDateObj.toISOString().replace('.000Z', '') : match.date;
   const matchUrl = `https://lastfootball.com/match/${match.id}`;
   const images = [match.homeTeam.logo, match.awayTeam.logo].filter(Boolean) as string[];
   const isFinished = match.status === 'FT' || match.status === 'AET' || match.status === 'PEN';
@@ -90,7 +91,7 @@ export function buildMatchJsonLd(match: {
     eventAttendanceMode: 'https://schema.org/MixedEventAttendanceMode',
     location: {
       '@type': 'Place',
-      name: `${match.league.name} - ${match.league.country}`,
+      name: [match.league.name, match.league.country].filter(Boolean).join(' - '),
       address: {
         '@type': 'PostalAddress',
         addressCountry: match.league.country || 'International',

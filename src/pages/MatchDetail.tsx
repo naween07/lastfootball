@@ -384,7 +384,7 @@ function OverviewTab({ match, momentum, onJumpTo }: { match: Match; momentum: Mo
         <SectionTitle>Match info</SectionTitle>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
           <InfoRow icon={<Trophy className="w-3.5 h-3.5" />} label="Competition" value={match.league.name} />
-          <InfoRow icon={<Calendar className="w-3.5 h-3.5" />} label="Date" value={`${match.date} · ${match.time}`} />
+          <InfoRow icon={<Calendar className="w-3.5 h-3.5" />} label="Date" value={[match.date, match.time].filter(Boolean).join(' · ')} />
         </dl>
       </Card>
 

@@ -1214,7 +1214,7 @@ const server = http.createServer(async (req, res) => {
       // Cache miss + low quota → serve last-good (or empty) instead of bursting.
       if (!userFetchAllowed()) {
         const lg = lastGood.get(cacheKey);
-        const known = lg ? null : fixtureFromLists(fixtureId);
+        const known = lg ? null : fixtureFromLists(fixtureId) || fixtureFromReport(fixtureId);
         return json(req, res, lg ? lg.data : known ? { ...EMPTY, fixture: known } : EMPTY,
           { 'X-Cache': lg ? 'LASTGOOD' : known ? 'LISTS' : 'EMPTY' });
       }
@@ -1222,7 +1222,8 @@ const server = http.createServer(async (req, res) => {
       // Cache miss + quota OK → build the aggregate once, cache it, and serve. The
       // poller takes over keeping it fresh while the match is live.
       try {
-        const result = await fetchMatchAggregate(fixtureId);
+        const crawler = /bot|crawl|spider/i.test(req.headers['user-agent'] || '');
+        const result = await fetchMatchAggregate(fixtureId, 'low', !crawler);
         touchAggServed(fixtureId);
         return json(req, res, result, { 'X-Cache': 'MISS' });
       } catch (err) {
@@ -1892,7 +1893,41 @@ function fixtureFromLists(fixtureId) {
   return found && { get: 'fixtures', parameters: { id: String(fixtureId) }, response: [found.f] };
 }
 
-async function fetchMatchAggregate(fixtureId, tier = 'low') {
+const slugPart = (name) => name.toLowerCase()
+  .replace(/[øæœßđłþð]/g, (c) => ({ ø: 'o', æ: 'ae', œ: 'oe', ß: 'ss', đ: 'd', ł: 'l', þ: 'th', ð: 'd' })[c])
+  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+/**
+ * A finished match as its own report tells it: clubs, competition, date, score.
+ * Costs nothing, and covers nearly every match page a search engine knows.
+ *
+ * The score is read from the slug, home-2-1-away-date, and only where a club's
+ * name marks the place: "schalke-04-2-1" has three numbers in it.
+ */
+function fixtureFromReport(fixtureId) {
+  const row = publishedMatches.get(String(fixtureId));
+  const [home, away] = (row?.entities || []).filter((e) => e.kind === 'TEAM' && e.name)
+    .sort((a, b) => (a.position ?? 9) - (b.position ?? 9));
+  if (!away) return null;
+  const m = row.slug.match(new RegExp(`^${slugPart(home.name)}-(\\d+)-(\\d+)-.*?(\\d{4}-\\d\\d-\\d\\d)`))
+    || row.slug.match(new RegExp(`-(\\d+)-(\\d+)-${slugPart(away.name)}-(\\d{4}-\\d\\d-\\d\\d)`));
+  if (!m) return null;
+  const media = 'https://media.api-sports.io/football';
+  const league = row.entities.find((e) => e.kind === 'LEAGUE');
+  const team = (e) => ({ id: Number(e.externalId), name: e.name, logo: `${media}/teams/${e.externalId}.png` });
+  return { get: 'fixtures', parameters: { id: String(fixtureId) }, response: [{
+    // The day only. The report does not know the kick-off time.
+    fixture: { id: Number(fixtureId), date: m[3], status: { short: 'FT' } },
+    league: { id: Number(league?.externalId) || 0, name: league?.name || row.league || '',
+      logo: league ? `${media}/leagues/${league.externalId}.png` : undefined },
+    teams: { home: team(home), away: team(away) },
+    goals: { home: Number(m[1]), away: Number(m[2]) },
+  }] };
+}
+
+/** @param {boolean} reader  false for a crawler, which may not use the readers' lane. */
+async function fetchMatchAggregate(fixtureId, tier = 'low', reader = true) {
   const cacheKey = `agg_match_${fixtureId}`;
   // Is this fixture currently LIVE? (checked against the already-cached live list —
   // free). Live matches are what visitors came for: their first-view build (5 calls,
@@ -1925,12 +1960,16 @@ async function fetchMatchAggregate(fixtureId, tier = 'low') {
   };
   // The low lane may refuse the extras, but never the match itself: without the
   // fixture the page says "Match not found", to readers as well as crawlers. A
-  // finished copy from the lists is final. Otherwise it is one call in the
-  // normal lane, and whatever copy the lists hold if that is refused too.
+  // finished copy from the lists is final, and a report answers for an older
+  // one. Otherwise it is one call in the normal lane, and whatever copy the
+  // lists hold if that is refused too.
   if (fixture.status !== 'fulfilled') {
     const known = fixtureFromLists(fixtureId);
     const done = ['FT', 'AET', 'PEN'].includes(known?.response[0].fixture?.status?.short);
-    result.fixture = done ? known
+    const told = done ? null : fixtureFromReport(fixtureId);
+    // Not cached: it is free to make again, and must not pass for the full data.
+    if (told) return { ...result, fixture: told };
+    result.fixture = done || !reader ? known || []
       : await fetchUpstream('fixtures', { id: String(fixtureId) }).catch(() => known || []);
   }
   const statusShort = result.fixture?.response?.[0]?.fixture?.status?.short;
@@ -3144,6 +3183,9 @@ async function fetchPublishedList() {
   }
 }
 
+/** The latest list's reports by fixture id, for fixtureFromReport. */
+let publishedMatches = new Map();
+
 async function fetchAllPublishedFromBackend({ pageSize = 100, maxPages = 40 } = {}) {
   syncState.lastAttemptAt = new Date().toISOString();
   const out = [];
@@ -3188,6 +3230,7 @@ async function fetchAllPublishedFromBackend({ pageSize = 100, maxPages = 40 } = 
   if (out.length) {
     syncState.lastSuccessAt = new Date().toISOString();
     syncState.lastCount = out.length;
+    publishedMatches = new Map(out.filter((r) => r.fixture_id).map((r) => [String(r.fixture_id), r]));
     syncState.lastError = null;
     syncState.consecutiveFailures = 0;
   } else {

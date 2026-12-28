@@ -8,12 +8,12 @@ export default function Privacy() {
       title="Privacy Policy"
       description="What LastFootball collects, why, who it is shared with, and how to have it deleted."
       path="/privacy"
-      updated="28 October 2026"
+      updated="22 December 2026"
     >
       <Section title="Who we are">
         <p>
           LastFootball is a football live scores, fixtures, statistics and news
-          service, available at lastfootball.com and as an Android app. It is
+          service, available at lastfootball.com and as a mobile app. It is
           operated from Kathmandu, Nepal. This policy covers both the website
           and the app, which share one account and one database.
         </p>
@@ -78,9 +78,11 @@ export default function Privacy() {
             <>
               <span className="text-foreground">In the app:</span> OneSignal, our
               push notification provider, assigns your installation an
-              identifier so a notification can be delivered to it. If you deny
-              or switch off notification permission, no identifier is created
-              and no notifications are sent.
+              identifier so a notification can be delivered to it, and records
+              when the app is opened and which notifications are tapped. While
+              you are signed in, we give OneSignal your email address, so that
+              notifications reach your account. If you deny or switch off
+              notification permission, no notifications are sent.
             </>,
             <>
               <span className="text-foreground">On our server:</span> ordinary
@@ -122,7 +124,13 @@ export default function Privacy() {
             </>,
             <>
               <span className="text-foreground">OneSignal</span> delivers push
-              notifications to the app.
+              notifications to the app. It receives your email address if you
+              sign in.
+            </>,
+            <>
+              <span className="text-foreground">Our email provider</span>{' '}
+              receives your email address when we send you a sign-up or password
+              reset code.
             </>,
             <>
               <span className="text-foreground">Our hosting provider</span>{' '}
@@ -134,8 +142,8 @@ export default function Privacy() {
 
       <Section title="How long we keep it">
         <p>
-          Account data is kept for as long as the account exists. If you ask us
-          to delete your account, we remove your email address, display name,
+          Account data is kept for as long as the account exists. When your
+          account is deleted, we remove your email address, display name,
           password hash, profile picture, follows and notifications. Comments
           you have posted are removed along with the account.
         </p>
@@ -149,7 +157,8 @@ export default function Privacy() {
         <List
           items={[
             'You can read everything on the site and in the app without an account at all.',
-            'You can change your display name and profile picture at any time, and change your password from within the app.',
+            'You can change your password from within the app. To change your display name or profile picture, write to us.',
+            'You can delete your account yourself where your version of the app offers it: open Profile, then Account Settings, then Delete Account.',
             'You can turn notifications off per team or entirely, in the app or in your device settings.',
             <>
               You can ask for a copy of what we hold about you, ask us to
