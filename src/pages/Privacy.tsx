@@ -8,14 +8,14 @@ export default function Privacy() {
       title="Privacy Policy"
       description="What LastFootball collects, why, who it is shared with, and how to have it deleted."
       path="/privacy"
-      updated="22 December 2026"
+      updated="28 December 2026"
     >
       <Section title="Who we are">
         <p>
           LastFootball is a football live scores, fixtures, statistics and news
           service, available at lastfootball.com and as a mobile app. It is
-          operated from Kathmandu, Nepal. This policy covers both the website
-          and the app, which share one account and one database.
+          run by Sports Alert Pvt. Ltd. in Kathmandu, Nepal. This policy covers
+          both the website and the app, which share one account and one database.
         </p>
         <p>
           You can read scores, fixtures, statistics and news without an account.
@@ -102,7 +102,40 @@ export default function Privacy() {
           you pick is uploaded.
         </p>
         <p>
-          We do not sell your data, and we do not share it with advertisers.
+          We do not sell your data, and we do not give your account details to
+          advertisers.
+        </p>
+      </Section>
+
+      <Section title="Advertising and cookies">
+        <p>
+          Sponsor banners on our homepage and in the app are served by us. They
+          do not set cookies, and the sponsor learns nothing about you unless
+          you tap through to their site.
+        </p>
+        <p>
+          We may also show ads from Google on the website. Where we do, Google
+          and its partners use cookies to choose and measure ads, based on your
+          visits to this and other websites. You can turn off personalised ads
+          in{' '}
+          <a
+            href="https://adssettings.google.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary hover:underline"
+          >
+            Google's ad settings
+          </a>
+          , and read{' '}
+          <a
+            href="https://policies.google.com/technologies/partner-sites"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary hover:underline"
+          >
+            how Google uses information from sites like ours
+          </a>
+          .
         </p>
       </Section>
 

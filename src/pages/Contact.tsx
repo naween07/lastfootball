@@ -8,7 +8,7 @@ export default function Contact() {
       title="Contact"
       description="How to reach Last Football about the website, the app, a story or your account."
       path="/contact"
-      updated="22 December 2026"
+      updated="28 December 2026"
     >
       <Section title="Write to us">
         <p>
@@ -16,7 +16,7 @@ export default function Contact() {
           <a href={`mailto:${CONTACT}`} className="text-primary hover:underline">
             {CONTACT}
           </a>
-          . Last Football is run by Nabin Paudyal from Kathmandu, Nepal.
+          . Last Football is run by Sports Alert Pvt. Ltd. in Kathmandu, Nepal.
         </p>
       </Section>
 

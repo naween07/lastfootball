@@ -124,7 +124,7 @@ export default function MatchDetail() {
       <SEOHead
         title={`${match.homeTeam.name} vs ${match.awayTeam.name} - ${match.league.name}`}
         description={`${match.homeTeam.name} vs ${match.awayTeam.name} live score, stats, lineups & AI insights. ${match.league.name}.`}
-        path={`/match/${match.id}`}
+        path={window.location.pathname}
         jsonLd={buildMatchJsonLd(match)}
       />
       <Header />

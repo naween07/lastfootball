@@ -4,20 +4,17 @@ import Header from '@/components/Header';
 import SEOHead from '@/components/SEOHead';
 import { fetchArticles } from '@/services/articlesApi';
 import { Article, postRowToArticle } from '@/types/article';
-import { fetchFootballNews, NewsItem } from '@/services/newsApi';
-import { Newspaper, FileText, Clock, Eye, Loader2, Globe, ExternalLink } from 'lucide-react';
+import { Newspaper, FileText, Clock, Eye, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-type Tab = 'latest' | 'reports' | 'sources';
+type Tab = 'latest' | 'reports';
 
 export default function NewsList() {
   const [activeTab, setActiveTab] = useState<Tab>('latest');
   const [articles, setArticles] = useState<any[]>([]);
   const [matchReports, setMatchReports] = useState<Article[]>([]);
-  const [sourceNews, setSourceNews] = useState<NewsItem[]>([]);
   const [loadingNews, setLoadingNews] = useState(true);
   const [loadingReports, setLoadingReports] = useState(true);
-  const [loadingSources, setLoadingSources] = useState(true);
 
   useEffect(() => {
     (async () => {
@@ -46,13 +43,6 @@ export default function NewsList() {
     })();
   }, []);
 
-  useEffect(() => {
-    (async () => {
-      try { const news = await fetchFootballNews(); setSourceNews(news); } catch {}
-      setLoadingSources(false);
-    })();
-  }, []);
-
   return (
     <div className="min-h-screen bg-background">
       <SEOHead title="Football News & Match Reports | LastFootball" description="Latest football news, match reports, transfer updates, and World Cup 2026 coverage." path="/news" />
@@ -70,10 +60,6 @@ export default function NewsList() {
           <button onClick={() => setActiveTab('reports')} className={cn('flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap', activeTab === 'reports' ? 'bg-primary/10 text-primary border border-primary/20' : 'text-muted-foreground/80 hover:text-foreground')}>
             <FileText className="w-3.5 h-3.5" /> Match Reports
             {matchReports.length > 0 && <span className="ml-1 text-[9px] bg-amber-400/20 text-amber-400 px-1.5 rounded-full">{matchReports.length}</span>}
-          </button>
-          <button onClick={() => setActiveTab('sources')} className={cn('flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap', activeTab === 'sources' ? 'bg-primary/10 text-primary border border-primary/20' : 'text-muted-foreground/80 hover:text-foreground')}>
-            <Globe className="w-3.5 h-3.5" /> External Sources
-            {sourceNews.length > 0 && <span className="ml-1 text-[9px] bg-blue-400/20 text-blue-400 px-1.5 rounded-full">{sourceNews.length}</span>}
           </button>
         </div>
 
@@ -148,35 +134,6 @@ export default function NewsList() {
                       )}
                     </div>
                   </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'sources' && (
-          <div>
-            {loadingSources ? (
-              <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-primary" /></div>
-            ) : sourceNews.length === 0 ? (
-              <div className="text-center py-16 bg-card border border-border rounded-xl">
-                <Globe className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-                <p className="text-sm text-muted-foreground/80">No external news available.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {sourceNews.map((item, idx) => (
-                  <a key={idx} href={item.url} target="_blank" rel="noopener noreferrer" className="flex gap-3 bg-card border border-border rounded-xl p-3 hover:border-border transition-colors group">
-                    {item.imageUrl && <img src={item.imageUrl} alt="" className="w-24 h-20 object-cover rounded-lg flex-shrink-0" loading="lazy" />}
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-sm font-bold text-foreground group-hover:text-blue-400 transition-colors line-clamp-2">{item.title}</h3>
-                      {item.description && <p className="text-[11px] text-muted-foreground mt-1 line-clamp-2">{item.description}</p>}
-                      <div className="flex items-center gap-2 mt-2">
-                        <span className="text-[10px] font-medium text-blue-400">{item.source}</span>
-                      </div>
-                    </div>
-                    <ExternalLink className="w-4 h-4 text-muted-foreground/40 flex-shrink-0 mt-1 group-hover:text-blue-400" />
-                  </a>
                 ))}
               </div>
             )}

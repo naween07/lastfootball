@@ -705,87 +705,6 @@ async function revalidate(cacheKey, endpoint, params, ttl, opts) {
   return promise;
 }
 
-// ─── News (RSS) ─────────────────────────────────────────────────────────────
-const RSS_FEEDS = [
-  { url: 'https://feeds.bbci.co.uk/sport/football/rss.xml', source: 'BBC Sport', category: 'general' },
-  { url: 'https://www.espn.com/espn/rss/soccer/news', source: 'ESPN FC', category: 'general' },
-  { url: 'https://www.skysports.com/rss/12040', source: 'Sky Sports', category: 'transfers' },
-];
-
-function fetchText(url) {
-  return new Promise((resolve, reject) => {
-    const mod = url.startsWith('https') ? https : http;
-    mod.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LastFootball/1.0)' }, timeout: 8000 }, (res) => {
-      let body = '';
-      res.on('data', chunk => body += chunk);
-      res.on('end', () => resolve(body));
-    }).on('error', reject);
-  });
-}
-
-function getTag(block, tag) {
-  const m = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([\\s\\S]*?))</${tag}>`, 'i'));
-  return m ? (m[1] || m[2] || '').trim() : '';
-}
-
-function getImage(block) {
-  const thumb = block.match(/<media:thumbnail[^>]+url="([^"]+)"/i);
-  if (thumb) return thumb[1];
-  const media = block.match(/<media:content[^>]+url="([^"]+)"/i);
-  if (media) return media[1];
-  const enc = block.match(/<enclosure[^>]+url="([^"]+)"/i);
-  if (enc) return enc[1];
-  return undefined;
-}
-
-function stripHtml(s) {
-  return s.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#039;/g, "'").trim();
-}
-
-let newsCache = { data: null, fetchedAt: 0 };
-const NEWS_TTL = 5 * 60 * 1000; // 5 min
-
-async function getNews() {
-  if (newsCache.data && Date.now() - newsCache.fetchedAt < NEWS_TTL) {
-    return newsCache.data;
-  }
-
-  const results = await Promise.allSettled(RSS_FEEDS.map(async (feed) => {
-    const xml = await fetchText(feed.url);
-    const items = xml.split(/<item[^>]*>/i).slice(1);
-    return items.slice(0, 15).map(raw => {
-      const block = raw.split(/<\/item>/i)[0];
-      const title = stripHtml(getTag(block, 'title'));
-      const link = getTag(block, 'link').trim();
-      const pubDate = getTag(block, 'pubDate');
-      if (!title || !link) return null;
-      return {
-        id: title.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 60),
-        title,
-        description: stripHtml(getTag(block, 'description')).substring(0, 200),
-        url: link,
-        source: feed.source,
-        publishedAt: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
-        imageUrl: getImage(block),
-        category: feed.category,
-      };
-    }).filter(Boolean);
-  }));
-
-  const all = results.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
-  all.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
-
-  const seen = new Set();
-  const unique = [];
-  for (const item of all) {
-    if (!seen.has(item.id)) { seen.add(item.id); unique.push(item); }
-  }
-
-  const news = unique.slice(0, 50);
-  newsCache = { data: news, fetchedAt: Date.now() };
-  return news;
-}
-
 // ─── Logo proxy ─────────────────────────────────────────────────────────────
 const ALLOWED_HOSTS = new Set([
   'media.api-sports.io', 'media-1.api-sports.io', 'media-2.api-sports.io',
@@ -854,7 +773,7 @@ async function getLogo(logoUrl, maxSize = 80) {
 // ─── Rate Limiter (per-IP, no dependencies) ────────────────────────────────
 const rateLimits = new Map();
 const RATE_WINDOW = 60_000;  // 1 minute window
-const RATE_MAX_API = 60;     // 60 requests/min per IP for /api/football + /api/news
+const RATE_MAX_API = 60;     // 60 requests/min per IP for /api/football
 const RATE_MAX_LOGO = 300;   // 300 requests/min per IP for /api/logo (images load in bursts)
 
 function getRateKey(ip, bucket) { return ip + ':' + bucket; }
@@ -1367,14 +1286,14 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Rate limit check for API and news routes
+    // Rate limit check for the API route
     // The app backend calls /api/football from this same box. Without the
     // exemption all of its traffic shares one bucket keyed on 127.0.0.1 and
     // starts taking 429s the moment the app has any real load -- the limit is
     // there to stop one PUBLIC client hammering the proxy, which an internal
     // caller is not. Internal traffic is bounded by the pacing ceiling and the
     // circuit breaker instead, which is the right control for it.
-    if ((path === '/api/football' || path === '/api/news') && !isInternal) {
+    if (path === '/api/football' && !isInternal) {
       const rate = checkRate(ip, 'api', RATE_MAX_API);
       if (!rate.allowed) {
         res.writeHead(429, { ...getCorsHeaders(req), 'Content-Type': 'application/json', 'Retry-After': String(rate.resetIn) });
@@ -1575,12 +1494,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // News
-    if (path === '/api/news') {
-      const news = await getNews();
-      return json(req, res, { news });
-    }
-
     // Logo proxy
     if (path === '/api/logo') {
       const logoUrl = url.searchParams.get('url');
@@ -1773,6 +1686,7 @@ server.listen(PORT, '127.0.0.1', async () => {
   // Match pages last: same list, same reason they have to be rebuilt.
   setTimeout(writeMatchFiles, 140 * 1000);
   setInterval(writeMatchFiles, 30 * 60 * 1000);
+  setInterval(writeFixtureFiles, 5 * 60 * 1000);
   // No World Cup warming. The 2026 tournament finished on 19 July -- all 104
   // fixtures FT/AET/PEN -- so its standings, scorers and assists cannot change
   // again, and three separate jobs were re-fetching them every few minutes:
@@ -1876,19 +1790,25 @@ async function computeWorldCupTopStats() {
 // long enough for live matches that the entry survives between poll runs (so the
 // poller keeps treating it as "viewed" and refreshing it); finished matches are
 // cached ~30 days since their data is immutable.
-/** A fixture as the live, day or homepage lists already hold it. Costs nothing. */
-function fixtureFromLists(fixtureId) {
-  let found = null;
+/** Every fixture the live, day and homepage lists already hold, with its age. */
+function* listedFixtures() {
   for (const [store, dated] of [[cache, 'fetchedAt'], [lastGood, 'savedAt']]) {
     for (const [key, entry] of store) {
       const lists = key.startsWith('fixtures?') ? [entry.data]
         : key.startsWith('agg_homepage:') ? [entry.data?.live, entry.data?.today] : [];
       for (const list of lists) {
         if (!Array.isArray(list?.response)) continue;
-        const f = list.response.find((x) => String(x?.fixture?.id) === String(fixtureId));
-        if (f && (!found || entry[dated] > found.at)) found = { f, at: entry[dated] };
+        for (const f of list.response) if (f?.fixture?.id) yield { f, at: entry[dated] };
       }
     }
+  }
+}
+
+/** A fixture as those lists hold it. Costs nothing. */
+function fixtureFromLists(fixtureId) {
+  let found = null;
+  for (const x of listedFixtures()) {
+    if (String(x.f.fixture.id) === String(fixtureId) && (!found || x.at > found.at)) found = x;
   }
   return found && { get: 'fixtures', parameters: { id: String(fixtureId) }, response: [found.f] };
 }
@@ -3007,6 +2927,7 @@ function toPostRow(a) {
     featured_image_alt: a.imageAlt ?? null,
     featured_image_caption: a.imageCaption ?? null,
     category: CATEGORY_TO_POSTS[a.category] || 'Football',
+    source: a.source ?? null,
     league: a.leagueName ?? null,
     teams: a.teams ?? [],
     reading_time_mins: a.readingTimeMins ?? null,
@@ -3037,7 +2958,7 @@ const ARTICLE_FIELDS = `
   id title slug summary body description excerpt
   metaTitle metaDescription canonicalUrl keywords tags jsonLd
   image imageAlt imageCaption authorName leagueName teams
-  category readingTimeMins publishedAt
+  category source readingTimeMins publishedAt
   entities { kind externalId name role position }
 `;
 
@@ -3551,6 +3472,11 @@ async function prerenderArticle(slug) {
     .replace(/<meta name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${title}" />`)
     .replace(/<meta name="twitter:description"[^>]*>/, `<meta name="twitter:description" content="${desc}" />`)
     .replace(/<meta name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${escapeHtml(image)}" />`);
+  // Automatic match reports stay for readers but are kept out of Google: 2,700
+  // of them had no Google click in 28 days (28 December 2026).
+  if (post.source === 'GENERATED') {
+    html = html.replace('</head>', `  <meta name="googlebot" content="noindex" />\n</head>`);
+  }
   // Article JSON-LD (append before </head>)
   html = html.replace('</head>', `  ${jsonLdScript}\n</head>`);
   // Inject content into #root (crawler sees it; React hydration replaces it)
@@ -3864,10 +3790,10 @@ async function writeHubFiles() {
  * this would be guessing which club was at home, and a SportsEvent naming the wrong
  * home side is worse than one naming neither.
  */
-function buildMatchHtml(fixtureId, row) {
+function buildMatchHtml(fixtureId, row, played) {
   const id = Number(fixtureId);
   if (!Number.isInteger(id) || id <= 0) return null;
-  if (!row || !row.slug || !row.title) return null;
+  if (!row) return null;
 
   const teams = (Array.isArray(row.entities) ? row.entities : [])
     .filter((e) => e && e.kind === 'TEAM' && typeof e.name === 'string' && e.name.trim())
@@ -3888,8 +3814,11 @@ function buildMatchHtml(fixtureId, row) {
   // declare a canonical that redirects away from itself.
   const url = `${BASE}/match/${id}/`;
   const fixture = `${home} vs ${away}`;
+  // What a shared link and a search result show: the score, once it is final.
+  const goals = played?.goals;
+  const heading = goals && goals.home != null && goals.away != null
+    ? `${home} ${goals.home}-${goals.away} ${away}` : fixture;
   const league = row.league || null;
-  const reportHref = `/news/${encodeURIComponent(row.slug)}`;
 
   // A generated report carries the MATCH date as publishedAt, which is the date
   // this page should claim -- see the ordering note on fetchAllPublishedFromBackend.
@@ -3902,18 +3831,18 @@ function buildMatchHtml(fixtureId, row) {
     };
   }
 
-  const pageTitle = `${fixture}${league ? ` - ${league}` : ''} | Last Football`;
-  const desc = `Result, match report and stats for ${fixture}`
+  const pageTitle = `${heading}${league ? ` - ${league}` : ''} | Last Football`;
+  const desc = `${row.slug ? 'Result, match report' : 'Line-ups, score'} and stats for ${fixture}`
     + `${league ? ` in the ${league}` : ''}${when ? ` on ${when.human}` : ''}.`;
 
   const contentBlock = `
     <section class="prerendered-match">
-      <h1>${escapeHtml(fixture)}</h1>
+      <h1>${escapeHtml(heading)}</h1>
       <p>${escapeHtml(desc)}</p>
       <ul class="match-facts">
         ${league ? `<li>${escapeHtml(league)}</li>` : ''}
         ${when ? `<li><time datetime="${when.iso}">${escapeHtml(when.human)}</time></li>` : ''}
-        <li><a href="${reportHref}">${escapeHtml(row.title)}</a></li>
+        ${row.slug ? `<li><a href="/news/${encodeURIComponent(row.slug)}">${escapeHtml(row.title)}</a></li>` : ''}
       </ul>
     </section>`;
 
@@ -3989,7 +3918,7 @@ async function writeMatchFiles() {
       if (seen.has(id)) continue;
       seen.add(id);
 
-      const html = buildMatchHtml(id, post);
+      const html = buildMatchHtml(id, post, fixtureFromReport(id)?.response[0]);
       if (!html) { skipped++; continue; }
       const dir = path.join(distRoot, 'match', String(id));
       try {
@@ -4002,6 +3931,35 @@ async function writeMatchFiles() {
       (skipped ? `, skipped ${skipped}` : ''));
   } catch (e) {
     console.error('[PRERENDER] writeMatchFiles error:', e.message);
+  }
+}
+
+/**
+ * The same page for every match in the lists that has no report yet, so that a
+ * link shared before or after the game names the clubs and not only the site.
+ */
+function writeFixtureFiles() {
+  try {
+    const here = path.dirname(new URL(import.meta.url).pathname);
+    const newest = new Map();
+    for (const x of listedFixtures()) {
+      const id = x.f.fixture.id;
+      if (publishedMatches.has(String(id))) continue;
+      if (!newest.has(id) || x.at > newest.get(id).at) newest.set(id, x);
+    }
+    for (const [id, { f }] of newest) {
+      const html = buildMatchHtml(id, {
+        league: f.league?.name,
+        published_at: f.fixture.date,
+        entities: [f.teams?.home, f.teams?.away].map((t, position) => ({ kind: 'TEAM', name: t?.name, position })),
+      }, ['FT', 'AET', 'PEN'].includes(f.fixture.status?.short) ? f : null);
+      if (!html) continue;
+      const dir = path.resolve(here, '..', 'dist', 'match', String(id));
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
+    }
+  } catch (e) {
+    console.error('[PRERENDER] writeFixtureFiles error:', e.message);
   }
 }
 

@@ -4,34 +4,21 @@ import Header from '@/components/Header';
 import SEOHead from '@/components/SEOHead';
 import OptimizedImage from '@/components/OptimizedImage';
 import { Article } from '@/types/article';
-import { fetchFootballNews, NewsItem } from '@/services/newsApi';
 import { fetchArticles } from '@/services/articlesApi';
-import { Flame, Clock, Loader2, Newspaper, FileText, ExternalLink } from 'lucide-react';
-import { cn } from '@/lib/utils';
-
-type Tab = 'reports' | 'trending';
-
+import { Flame, Clock, Loader2, Newspaper, FileText } from 'lucide-react';
 
 export default function News() {
   const [articles, setArticles] = useState<Article[]>([]);
-  const [externalNews, setExternalNews] = useState<NewsItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<Tab>('reports');
 
   useEffect(() => {
     let cancelled = false;
-    const load = async (attempt = 1) => {
+    const load = async () => {
       try {
-        const [reportsResult, news] = await Promise.allSettled([
-          // Match reports are saved server-side to the posts table (clickable, persistent)
-          // Wrapped as { data } so the result handling below is unchanged.
-          fetchArticles({ limit: 120, category: 'match-report' }).then((data) => ({ data })),
-          fetchFootballNews(),
-        ]);
+        const rows = await fetchArticles({ limit: 120, category: 'match-report' });
         if (cancelled) return;
 
-        if (reportsResult.status === 'fulfilled' && reportsResult.value.data) {
-          const rows = reportsResult.value.data;
+        if (rows) {
           const mapped: Article[] = rows.map((p: any) => ({
             id: p.id,
             slug: p.slug,
@@ -55,10 +42,6 @@ export default function News() {
           });
           setArticles(mapped);
         }
-
-        if (news.status === 'fulfilled') {
-          setExternalNews(news.value);
-        }
       } catch {}
       if (!cancelled) setLoading(false);
     };
@@ -66,16 +49,11 @@ export default function News() {
     return () => { cancelled = true; };
   }, []);
 
-  const tabs = [
-    { id: 'reports' as Tab, label: 'Match Reports', icon: <FileText className="w-3.5 h-3.5" />, count: articles.length },
-    { id: 'trending' as Tab, label: 'Trending', icon: <Flame className="w-3.5 h-3.5" />, count: externalNews.length },
-  ];
-
   return (
     <div className="min-h-screen bg-background">
       <SEOHead
         title="Football News & Match Reports — LastFootball"
-        description="Original match reports and trending football news from top leagues worldwide."
+        description="Original match reports from football leagues around the world."
         path="/news"
       />
       <Header />
@@ -87,34 +65,8 @@ export default function News() {
           </div>
           <div>
             <h1 className="text-xl font-bold text-foreground">News & Reports</h1>
-            <p className="text-xs text-muted-foreground">{articles.length} match reports today</p>
+            <p className="text-xs text-muted-foreground">{articles.length} latest match reports</p>
           </div>
-        </div>
-      </div>
-
-      <div className="sticky top-14 z-30 bg-background/95 backdrop-blur-md border-b border-border">
-        <div className="container flex items-center gap-2 py-2 overflow-x-auto">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                'flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold transition-all whitespace-nowrap',
-                activeTab === tab.id
-                  ? 'bg-primary/10 text-primary ring-1 ring-primary/20'
-                  : 'bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary',
-              )}
-            >
-              {tab.icon}
-              {tab.label}
-              <span className={cn(
-                'text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full',
-                activeTab === tab.id ? 'bg-primary/20 text-primary' : 'bg-secondary text-muted-foreground/70',
-              )}>
-                {tab.count}
-              </span>
-            </button>
-          ))}
         </div>
       </div>
 
@@ -124,50 +76,37 @@ export default function News() {
             <Loader2 className="w-6 h-6 animate-spin text-primary" />
             <span className="ml-2 text-sm text-muted-foreground">Loading news...</span>
           </div>
-        ) : activeTab === 'reports' ? (
-          articles.length === 0 ? (
-            <div className="text-center py-20 text-muted-foreground">
-              <FileText className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p className="text-lg font-medium">No match reports yet</p>
-              <p className="text-sm mt-1">Reports are generated after matches finish</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {articles.filter(a => a.isFeatured).length > 0 && (
-                <div>
-                  <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-3 px-1 flex items-center gap-1.5">
-                    <Flame className="w-3.5 h-3.5" /> Featured Matches
-                  </h3>
-                  <div className="space-y-3">
-                    {articles.filter(a => a.isFeatured).slice(0, 4).map(article => (
-                      <FeaturedReport key={article.id} article={article} />
-                    ))}
-                  </div>
-                </div>
-              )}
-
+        ) : articles.length === 0 ? (
+          <div className="text-center py-20 text-muted-foreground">
+            <FileText className="w-12 h-12 mx-auto mb-3 opacity-30" />
+            <p className="text-lg font-medium">No match reports yet</p>
+            <p className="text-sm mt-1">Reports are generated after matches finish</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {articles.filter(a => a.isFeatured).length > 0 && (
               <div>
-                <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 px-1 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5" /> All Reports
+                <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-3 px-1 flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5" /> Featured Matches
                 </h3>
-                <div className="space-y-2">
-                  {articles.filter(a => !a.isFeatured).map(article => (
-                    <ReportCard key={article.id} article={article} />
+                <div className="space-y-3">
+                  {articles.filter(a => a.isFeatured).slice(0, 4).map(article => (
+                    <FeaturedReport key={article.id} article={article} />
                   ))}
                 </div>
               </div>
+            )}
+
+            <div>
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 px-1 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5" /> All Reports
+              </h3>
+              <div className="space-y-2">
+                {articles.filter(a => !a.isFeatured).map(article => (
+                  <ReportCard key={article.id} article={article} />
+                ))}
+              </div>
             </div>
-          )
-        ) : externalNews.length === 0 ? (
-          <div className="text-center py-20 text-muted-foreground">
-            <Flame className="w-12 h-12 mx-auto mb-3 opacity-30" />
-            <p className="text-lg font-medium">No trending news</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {externalNews.map((item, idx) => (
-              <ExternalNewsCard key={idx} news={item} />
-            ))}
           </div>
         )}
       </main>
@@ -242,34 +181,6 @@ function ReportCard({ article }: { article: Article }) {
         <p className="text-xs text-muted-foreground mt-1 line-clamp-1">{article.summary}</p>
       </div>
     </Link>
-  );
-}
-
-function ExternalNewsCard({ news }: { news: NewsItem }) {
-  return (
-    <a
-      href={news.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex gap-3 p-3 rounded-xl border border-border bg-card hover:border-orange-500/30 hover:bg-card/80 transition-all group"
-    >
-      {news.imageUrl && (
-        <div className="w-24 h-20 rounded-lg overflow-hidden flex-shrink-0">
-          <img src={news.imageUrl} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" />
-        </div>
-      )}
-      <div className="flex-1 min-w-0">
-        <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-tight group-hover:text-orange-400 transition-colors">
-          {news.title}
-        </h3>
-        <div className="flex items-center gap-2 mt-2">
-          <span className="text-[11px] font-medium text-orange-400">{news.source}</span>
-          <span className="text-muted-foreground">·</span>
-          <span className="text-[11px] text-muted-foreground">{formatTimeAgo(news.publishedAt)}</span>
-        </div>
-      </div>
-      <ExternalLink className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-1 opacity-0 group-hover:opacity-100 transition-opacity" />
-    </a>
   );
 }
 
