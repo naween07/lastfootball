@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import Header from '@/components/Header';
+import ReadyPage from '@/lib/readyPage';
 import SEOHead from '@/components/SEOHead';
 import OptimizedImage from '@/components/OptimizedImage';
 import EntityNews from '@/components/EntityNews';
@@ -109,10 +110,12 @@ export default function TeamProfile() {
     return (
       <div className="min-h-screen bg-background">
         <Header />
-        <div className="container text-center py-20">
-          <p className="text-lg font-medium text-muted-foreground">Team not found</p>
-          <Link to="/live" className="text-primary hover:underline text-sm mt-2 inline-block">← Back to matches</Link>
-        </div>
+        <ReadyPage>
+          <div className="container text-center py-20">
+            <p className="text-lg font-medium text-muted-foreground">Team not found</p>
+            <Link to="/live" className="text-primary hover:underline text-sm mt-2 inline-block">← Back to matches</Link>
+          </div>
+        </ReadyPage>
       </div>
     );
   }

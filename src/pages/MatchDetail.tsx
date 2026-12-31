@@ -1,6 +1,7 @@
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Loader2, Calendar, Trophy } from 'lucide-react';
 import Header from '@/components/Header';
+import ReadyPage from '@/lib/readyPage';
 import SEOHead, { buildMatchJsonLd } from '@/components/SEOHead';
 import MatchTimeline from '@/components/MatchTimeline';
 import MatchStatsView from '@/components/MatchStatsView';
@@ -111,10 +112,12 @@ export default function MatchDetail() {
     return (
       <div className="min-h-screen bg-background">
         <Header />
-        <div className="container py-20 text-center text-muted-foreground">
-          <p className="text-lg font-medium text-foreground">Match not found</p>
-          <Link to="/" className="text-sm mt-2 inline-block hover:underline">← Back to matches</Link>
-        </div>
+        <ReadyPage>
+          <div className="container py-20 text-center text-muted-foreground">
+            <p className="text-lg font-medium text-foreground">Match not found</p>
+            <Link to="/" className="text-sm mt-2 inline-block hover:underline">← Back to matches</Link>
+          </div>
+        </ReadyPage>
       </div>
     );
   }
